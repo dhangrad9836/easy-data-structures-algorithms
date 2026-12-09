@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job print queue with a queue - Python Project Lab</title>
+<meta name="description" content="Build a print queue in Python with collections.deque: submit jobs, print the next job, peek, cancel and report totals.">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body data-page="queue" data-py="print_queue.py">
+<div id="nav"></div>
+
+<main class="page">
+  <p class="crumb"><a href="../index.html">Projects</a> / <span>Job print queue</span></p>
+  <h1>Project 2: A print queue that serves in order</h1>
+  <p class="lede">
+    You build a printer waiting line. A job joins the back of the line, and the printer
+    always takes the job at the front. This project teaches the queue, the second
+    data structure that every program uses.
+  </p>
+  <div class="meta">
+    <span class="tag lvl-1">Beginner</span>
+    <span class="tag">~30 min</span>
+    <span class="tag">Queue</span>
+    <span class="tag">Python 3</span>
+  </div>
+
+  <section id="demo">
+    <h2>Try it</h2>
+    <p>
+      This is the same logic as the Python code below. Add a job, then print it.
+      Watch where the new job goes: always to the right side. The printer takes
+      the job on the left side.
+    </p>
+    <div class="demo">
+      <div class="demo-controls">
+        <input type="text" id="job-name" value="report.pdf" aria-label="Job name" placeholder="File name">
+        <input type="number" id="job-pages" value="4" min="1" max="999" aria-label="Page count" style="width:88px">
+        <button class="btn small" type="button" id="btn-submit">Submit job</button>
+        <button class="btn small ghost" type="button" id="btn-process">Process next</button>
+        <button class="btn small ghost" type="button" id="btn-peek">Peek</button>
+        <input type="number" id="cancel-id" value="1" min="1" aria-label="Job id to cancel" style="width:84px">
+        <button class="btn small ghost" type="button" id="btn-cancel">Cancel by id</button>
+        <button class="btn small ghost" type="button" id="btn-reset">Reset</button>
+      </div>
+      <div class="stage">
+        <div class="queue-view" id="queue-view"></div>
+      </div>
+      <p class="hint" id="queue-stats" style="margin:12px 0 0;font-family:var(--mono);font-size:13px"></p>
+      <div class="log" id="queue-log"></div>
+    </div>
+    <p class="note" style="margin-top:16px">
+      The demo keeps the queue in your browser. It does not print anything.
+      The Python program below runs the same steps on your computer.
+    </p>
+  </section>
+
+  <section id="build">
+    <h2>What you will build</h2>
+    <ul>
+      <li><code class="inline">Job</code> - one document with an id, a name and a page count.</li>
+      <li><code class="inline">PrintQueue</code> - the waiting line, with submit, peek, process and cancel.</li>
+      <li>A summary that counts printed jobs, printed pages and the average pages per job.</li>
+      <li>Clear reports for the empty cases: nothing to print, unknown id, empty line.</li>
+      <li>A scripted session in <code class="inline">main()</code>, so you can run the app and read the trace.</li>
+    </ul>
+    <p>One file, standard library only, Python 3.8 or newer.</p>
+  </section>
+
+  <section id="ideas">
+    <h2>The idea, in plain words</h2>
+    <p>
+      A queue is a line. A new item joins the back. The next item to leave comes from
+      the front. This rule is called first in, first out, or <strong>FIFO</strong>.
+      A printer is a queue: the first document that you send is the first document that
+      comes out. So is a line of people at a shop, and so is a list of tasks sent to a
+      worker program.
+    </p>
+    <p>
+      A stack is the opposite. A stack is last in, first out: the newest item leaves first.
+      You met that in project 1. Here the rule is the other way around, and the rule is
+      the whole data structure.
+    </p>
+    <p>
+      Python has a list, and a list can act as a queue: add with <code class="inline">append</code>
+      and remove with <code class="inline">pop(0)</code>. But <code class="inline">pop(0)</code>
+      has a cost. It removes the first item and then moves every other item one step to the
+      left. With 10,000 waiting jobs, that is 10,000 moves for one print. The cost grows with
+      the length of the line, which we write as O(n).
+    </p>
+    <p>
+      <code class="inline">collections.deque</code> is a double-ended queue. It keeps a small
+      block of memory at each end, so adding or removing at either end costs the same no matter
+      how many items wait. That cost is O(1), constant time. For a queue, use a deque.
+    </p>
+    <table class="table">
+      <thead>
+        <tr><th>Action</th><th>list</th><th>deque</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Add to the back</td><td><code class="inline">append</code> - O(1)</td><td><code class="inline">append</code> - O(1)</td></tr>
+        <tr><td>Remove from the front</td><td><code class="inline">pop(0)</code> - O(n)</td><td><code class="inline">popleft</code> - O(1)</td></tr>
+        <tr><td>Look at the front</td><td><code class="inline">jobs[0]</code> - O(1)</td><td><code class="inline">jobs[0]</code> - O(1)</td></tr>
+        <tr><td>Remove by id</td><td><code class="inline">remove</code> - O(n)</td><td><code class="inline">remove</code> - O(n)</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="code">
+    <h2>The complete code</h2>
+    <p>
+      Save this as <code class="inline">print_queue.py</code>, then run it with
+      <code class="inline">python3 print_queue.py</code>. The walkthrough below takes it apart.
+    </p>
+<pre class="code" data-lang="python"><code>"""A printer job queue that serves jobs in order, first come, first served.
+
+A queue works first in, first out (FIFO): the job at the front goes next.
+Python's collections.deque gives fast removal from both ends.
+
+Run it with:
+
+    python3 print_queue.py
+"""
+
+from collections import deque
+from typing import Deque, Dict, List, Optional
+
+
+class Job:
+    """One document that waits for the printer."""
+
+    def __init__(self, job_id: int, name: str, pages: int) -&gt; None:
+        if pages &lt; 1:
+            raise ValueError("A job needs at least one page.")
+        self.job_id = job_id
+        self.name = name
+        self.pages = pages
+
+    @property
+    def size(self) -&gt; str:
+        """Return '1 page' or '12 pages', so a message reads well."""
+        return "{} page{}".format(self.pages, "" if self.pages == 1 else "s")
+
+    def __repr__(self) -&gt; str:
+        return "Job({}, {!r}, {})".format(self.job_id, self.name, self.size)
+
+
+class PrintQueue:
+    """A waiting line of jobs. The front of the deque is the next job."""
+
+    def __init__(self) -&gt; None:
+        self._jobs: Deque[Job] = deque()
+        self._next_id = 1
+        self._printed: List[Job] = []
+
+    def submit(self, name: str, pages: int) -&gt; Job:
+        """Add a job to the back of the line and give it an id."""
+        job = Job(self._next_id, name.strip() or "untitled", pages)
+        self._next_id += 1
+        self._jobs.append(job)
+        return job
+
+    def peek(self) -&gt; Optional[Job]:
+        """Look at the next job without removing it."""
+        return self._jobs[0] if self._jobs else None
+
+    def process_next(self) -&gt; Optional[Job]:
+        """Remove the job at the front and 'print' it."""
+        if not self._jobs:
+            return None
+        job = self._jobs.popleft()
+        self._printed.append(job)
+        return job
+
+    def cancel(self, job_id: int) -&gt; str:
+        """Remove a job by id. Return a short report."""
+        for job in self._jobs:
+            if job.job_id == job_id:
+                self._jobs.remove(job)
+                return "Cancelled job {} ({!r})".format(job.job_id, job.name)
+        return "No job with id {} in the queue.".format(job_id)
+
+    def waiting(self) -&gt; List[str]:
+        return ["#{} {}".format(job.job_id, job.name) for job in self._jobs]
+
+    def summary(self) -&gt; Dict[str, float]:
+        """Total pages printed and the average pages per printed job."""
+        total = sum(job.pages for job in self._printed)
+        count = len(self._printed)
+        return {
+            "printed_jobs": count,
+            "printed_pages": total,
+            "waiting_jobs": len(self._jobs),
+            "average_pages": round(total / count, 1) if count else 0.0,
+        }
+
+
+def describe(queue: PrintQueue) -&gt; None:
+    print("   waiting: {}".format(queue.waiting() or "empty"))
+
+
+def main() -&gt; None:
+    queue = PrintQueue()
+
+    print("== Submit four jobs ==")
+    for name, pages in (
+        ("notes.txt", 2),
+        ("report.pdf", 12),
+        ("photo.png", 1),
+        ("thesis.docx", 40),
+    ):
+        job = queue.submit(name, pages)
+        print("Submitted {} ({}) as id {}".format(job.name, job.size, job.job_id))
+    describe(queue)
+
+    print()
+    print("== Look without removing ==")
+    front = queue.peek()
+    print("Next job is {} with {}. It stays in the line.".format(
+        front.name, front.size))
+
+    print()
+    print("== Print the first two jobs ==")
+    for _ in range(2):
+        job = queue.process_next()
+        print("Printing {} ({})... done".format(job.name, job.size))
+    describe(queue)
+
+    print()
+    print("== Cancel job 4 ==")
+    print(queue.cancel(4))
+    print(queue.cancel(99))
+    describe(queue)
+
+    print()
+    print("== Print the rest ==")
+    while True:
+        job = queue.process_next()
+        if job is None:
+            break
+        print("Printing {} ({})... done".format(job.name, job.size))
+    print("Queue is empty, so process_next() returns:",
+          queue.process_next())
+
+    print()
+    print("== Summary ==")
+    for key, value in queue.summary().items():
+        print("   {:&lt;14} {}".format(key, value))
+
+
+if __name__ == "__main__":
+    main()
+</code></pre>
+  </section>
+
+  <section id="walkthrough">
+    <h2>Walkthrough</h2>
+
+    <div class="walk">
+      <h3><span class="n">1</span> Import the tool you need</h3>
+      <p>
+        The deque class lives in <code class="inline">collections</code>, a module in the
+        standard library, so it ships with Python. The <code class="inline">typing</code>
+        names say what each list holds. They do not change how the code runs.
+      </p>
+<pre class="code" data-lang="python"><code>from collections import deque
+from typing import Deque, Dict, List, Optional</code></pre>
+      <p class="note">
+        Use <code class="inline">Deque[Job]</code> as the type of a deque that holds
+        <code class="inline">Job</code> objects. Python 3.9 and newer also accept
+        <code class="inline">deque[Job]</code>.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">2</span> Describe one job</h3>
+      <p>
+        A job needs three facts: an id, a name and a page count. The constructor checks the
+        page count first. A job with zero pages makes no sense, so the class refuses it at
+        the moment of creation. That is better than a wrong number later in a total.
+      </p>
+<pre class="code" data-lang="python"><code>class Job:
+    """One document that waits for the printer."""
+
+    def __init__(self, job_id: int, name: str, pages: int) -&gt; None:
+        if pages &lt; 1:
+            raise ValueError("A job needs at least one page.")
+        self.job_id = job_id
+        self.name = name
+        self.pages = pages</code></pre>
+      <p>
+        The <code class="inline">size</code> property builds the words for a message, so the
+        program never prints "1 pages". A property is a method that you read like an
+        attribute: <code class="inline">job.size</code>, with no parentheses.
+      </p>
+<pre class="code" data-lang="python"><code>    @property
+    def size(self) -&gt; str:
+        """Return '1 page' or '12 pages', so a message reads well."""
+        return "{} page{}".format(self.pages, "" if self.pages == 1 else "s")</code></pre>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">3</span> Start the queue with three fields</h3>
+      <p>
+        The queue holds the waiting jobs, the next free id, and the jobs that already printed.
+        The underscore at the start of <code class="inline">_jobs</code> is a signal to other
+        programmers: this field is private, so change it through the methods.
+      </p>
+<pre class="code" data-lang="python"><code>class PrintQueue:
+    """A waiting line of jobs. The front of the deque is the next job."""
+
+    def __init__(self) -&gt; None:
+        self._jobs: Deque[Job] = deque()
+        self._next_id = 1
+        self._printed: List[Job] = []</code></pre>
+      <p class="note">
+        Start ids at 1, not 0. It reads better in a report, and it keeps
+        <code class="inline">job_id == 0</code> free to mean "no job".
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">4</span> Submit a job</h3>
+      <p>
+        Submit builds a job, gives it the next id, and puts it at the back with
+        <code class="inline">append</code>. The id counter goes up by one each time. The
+        <code class="inline">or "untitled"</code> part covers an empty name: an empty string
+        is false in Python, so the name becomes "untitled".
+      </p>
+<pre class="code" data-lang="python"><code>    def submit(self, name: str, pages: int) -&gt; Job:
+        """Add a job to the back of the line and give it an id."""
+        job = Job(self._next_id, name.strip() or "untitled", pages)
+        self._next_id += 1
+        self._jobs.append(job)
+        return job</code></pre>
+      <p>
+        The method returns the job, so the caller can print its id without a lookup.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">5</span> Peek at the front</h3>
+      <p>
+        Peek answers the question "what is next?" without a change. It reads index 0, which
+        is the left end of the deque, and it returns <code class="inline">None</code> when
+        the line is empty.
+      </p>
+<pre class="code" data-lang="python"><code>    def peek(self) -&gt; Optional[Job]:
+        """Look at the next job without removing it."""
+        return self._jobs[0] if self._jobs else None</code></pre>
+      <p class="note">
+        An empty deque is false, so <code class="inline">if self._jobs</code> is a short test
+        for "there is at least one job".
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">6</span> Process the next job</h3>
+      <p>
+        This is the heart of the queue. <code class="inline">popleft()</code> removes the item
+        at the left end and returns it. The job then moves to the <code class="inline">_printed</code>
+        list, which is all the summary needs. The empty check must come first, because
+        <code class="inline">popleft()</code> on an empty deque raises
+        <code class="inline">IndexError</code>.
+      </p>
+<pre class="code" data-lang="python"><code>    def process_next(self) -&gt; Optional[Job]:
+        """Remove the job at the front and 'print' it."""
+        if not self._jobs:
+            return None
+        job = self._jobs.popleft()
+        self._printed.append(job)
+        return job</code></pre>
+      <p>
+        The return type <code class="inline">Optional[Job]</code> says "a Job, or None".
+        The caller must decide what an empty queue means for the app. Here it means
+        "nothing to print", not an error.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">7</span> Cancel a job by id</h3>
+      <p>
+        Cancel looks through the line and removes the job with the matching id. A deque
+        supports <code class="inline">remove</code> like a list. The method stops at the first
+        match and reports what it did in both cases, so the caller always gets a message.
+      </p>
+<pre class="code" data-lang="python"><code>    def cancel(self, job_id: int) -&gt; str:
+        """Remove a job by id. Return a short report."""
+        for job in self._jobs:
+            if job.job_id == job_id:
+                self._jobs.remove(job)
+                return "Cancelled job {} ({!r})".format(job.job_id, job.name)
+        return "No job with id {} in the queue.".format(job_id)</code></pre>
+      <p class="note warn">
+        Cancel costs O(n): the loop may touch every job. That is fine for a printer line.
+        A large app would keep a dict from id to job and remove by key.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">8</span> Report the state</h3>
+      <p>
+        Two small helpers make the output readable. <code class="inline">waiting()</code>
+        turns each job into a short label, and <code class="inline">describe()</code> prints
+        that list or the word "empty".
+      </p>
+<pre class="code" data-lang="python"><code>    def waiting(self) -&gt; List[str]:
+        return ["#{} {}".format(job.job_id, job.name) for job in self._jobs]
+
+
+def describe(queue: PrintQueue) -&gt; None:
+    print("   waiting: {}".format(queue.waiting() or "empty"))</code></pre>
+      <p>
+        A list comprehension builds the labels in one line. The
+        <code class="inline">or "empty"</code> trick works because an empty list is false.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">9</span> Summarise the finished work</h3>
+      <p>
+        The summary returns a dict, so the caller can print it, show it in a window or send it
+        to a log. The average needs a guard: divide by zero when no job has printed yet.
+      </p>
+<pre class="code" data-lang="python"><code>    def summary(self) -&gt; Dict[str, float]:
+        """Total pages printed and the average pages per printed job."""
+        total = sum(job.pages for job in self._printed)
+        count = len(self._printed)
+        return {
+            "printed_jobs": count,
+            "printed_pages": total,
+            "waiting_jobs": len(self._jobs),
+            "average_pages": round(total / count, 1) if count else 0.0,
+        }</code></pre>
+      <p>
+        <code class="inline">round(total / count, 1)</code> keeps one decimal place, so
+        the line is short and stable.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">10</span> Drive the app from main()</h3>
+      <p>
+        <code class="inline">main()</code> is a scripted user: it submits four jobs, checks
+        the front, prints two, cancels one, prints the rest and reports. The loop
+        <code class="inline">while True</code> with a <code class="inline">break</code> is the
+        standard way to drain a queue, because the number of jobs changes as the loop runs.
+      </p>
+<pre class="code" data-lang="python"><code>    print()
+    print("== Print the rest ==")
+    while True:
+        job = queue.process_next()
+        if job is None:
+            break
+        print("Printing {} ({})... done".format(job.name, job.size))
+    print("Queue is empty, so process_next() returns:",
+          queue.process_next())</code></pre>
+      <p class="note">
+        The <code class="inline">if __name__ == "__main__":</code> guard at the end lets
+        another file import <code class="inline">PrintQueue</code> without running the demo.
+        That is the usual pattern for a Python app.
+      </p>
+    </div>
+  </section>
+
+  <section id="run">
+    <h2>Run it</h2>
+<pre class="code" data-lang="bash"><code>python3 print_queue.py</code></pre>
+    <p>You should see this trace. Read the waiting lists: they always keep the order of arrival.</p>
+<pre class="output"><code>== Submit four jobs ==
+Submitted notes.txt (2 pages) as id 1
+Submitted report.pdf (12 pages) as id 2
+Submitted photo.png (1 page) as id 3
+Submitted thesis.docx (40 pages) as id 4
+   waiting: ['#1 notes.txt', '#2 report.pdf', '#3 photo.png', '#4 thesis.docx']
+
+== Look without removing ==
+Next job is notes.txt with 2 pages. It stays in the line.
+
+== Print the first two jobs ==
+Printing notes.txt (2 pages)... done
+Printing report.pdf (12 pages)... done
+   waiting: ['#3 photo.png', '#4 thesis.docx']
+
+== Cancel job 4 ==
+Cancelled job 4 ('thesis.docx')
+No job with id 99 in the queue.
+   waiting: ['#3 photo.png']
+
+== Print the rest ==
+Printing photo.png (1 page)... done
+Queue is empty, so process_next() returns: None
+
+== Summary ==
+   printed_jobs   3
+   printed_pages  15
+   waiting_jobs   0
+   average_pages  5.0</code></pre>
+  </section>
+
+  <section id="next">
+    <h2>Try these changes</h2>
+    <ol>
+      <li>Give each job a priority from 1 to 3. Print priority 1 jobs first, and keep arrival order inside one priority.</li>
+      <li>Add <code class="inline">total_wait()</code>: the sum of the pages of all jobs that wait in front of a given job.</li>
+      <li>Add <code class="inline">move_to_front(job_id)</code> with <code class="inline">rotate</code> or <code class="inline">remove</code> plus <code class="inline">appendleft</code>.</li>
+      <li>Store the queue in a JSON file after each change, so it survives a restart.</li>
+      <li>Measure the difference: build a list of 50,000 jobs and time <code class="inline">list.pop(0)</code> against <code class="inline">deque.popleft()</code>.</li>
+    </ol>
+  </section>
+</main>
+
+<div id="foot"></div>
+<script src="../assets/js/site.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var jobs = [];
+  var nextId = 1;
+  var printedJobs = 0;
+  var printedPages = 0;
+
+  var nameInput = document.getElementById('job-name');
+  var pagesInput = document.getElementById('job-pages');
+  var cancelInput = document.getElementById('cancel-id');
+  var view = document.getElementById('queue-view');
+  var logBox = document.getElementById('queue-log');
+  var stats = document.getElementById('queue-stats');
+
+  function log(message, cls) {
+    var line = document.createElement('div');
+    if (cls) { line.className = cls; }
+    line.textContent = message;
+    logBox.appendChild(line);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  function draw() {
+    view.innerHTML = '';
+    if (jobs.length === 0) {
+      var empty = document.createElement('span');
+      empty.className = 'hint';
+      empty.textContent = 'The line is empty. process_next() returns None.';
+      view.appendChild(empty);
+    }
+    jobs.forEach(function (job, index) {
+      var chip = document.createElement('span');
+      chip.className = 'cell' + (index === 0 ? ' hot' : '');
+      chip.title = index === 0 ? 'Front of the line: next to print' : 'Waiting';
+      chip.textContent = '#' + job.id + ' ' + job.name + ' (' + job.pages + 'p)';
+      view.appendChild(chip);
+    });
+    stats.textContent = 'waiting: ' + jobs.length +
+      '   printed: ' + printedJobs + ' jobs, ' + printedPages + ' pages' +
+      (printedJobs ? '   average: ' + (printedPages / printedJobs).toFixed(1) + ' pages' : '');
+  }
+
+  document.getElementById('btn-submit').addEventListener('click', function () {
+    var name = nameInput.value.trim() || 'untitled';
+    var pages = parseInt(pagesInput.value, 10);
+    if (!(pages >= 1)) {
+      log('A job needs at least one page. ValueError in Python.', 'no');
+      return;
+    }
+    jobs.push({ id: nextId, name: name, pages: pages });
+    log('Submitted ' + name + ' (' + pages + ' page' + (pages === 1 ? '' : 's') +
+      ') as id ' + nextId + '  -> back of the line', 'ok');
+    nextId += 1;
+    draw();
+  });
+
+  document.getElementById('btn-process').addEventListener('click', function () {
+    if (jobs.length === 0) {
+      log('Queue is empty. process_next() returns None.', 'no');
+      return;
+    }
+    var job = jobs.shift();
+    printedJobs += 1;
+    printedPages += job.pages;
+    log('Printing ' + job.name + ' (' + job.pages + ' page' + (job.pages === 1 ? '' : 's') +
+      ')... done  [popleft]', 'ok');
+    draw();
+  });
+
+  document.getElementById('btn-peek').addEventListener('click', function () {
+    if (jobs.length === 0) {
+      log('peek() returns None. Nothing waits.', 'no');
+      return;
+    }
+    log('peek(): next job is ' + jobs[0].name + ', and it stays in the line.');
+  });
+
+  document.getElementById('btn-cancel').addEventListener('click', function () {
+    var id = parseInt(cancelInput.value, 10);
+    for (var i = 0; i < jobs.length; i += 1) {
+      if (jobs[i].id === id) {
+        log('Cancelled job ' + id + ' (' + jobs[i].name + ')', 'ok');
+        jobs.splice(i, 1);
+        draw();
+        return;
+      }
+    }
+    log('No job with id ' + id + ' in the queue.', 'no');
+  });
+
+  document.getElementById('btn-reset').addEventListener('click', function () {
+    jobs = [];
+    nextId = 1;
+    printedJobs = 0;
+    printedPages = 0;
+    logBox.innerHTML = '';
+    log('Queue reset. Start again.');
+    draw();
+  });
+
+  log('Ready. Submit a job, then press Process next.');
+  draw();
+})();
+</script>
+</body>
+</html>

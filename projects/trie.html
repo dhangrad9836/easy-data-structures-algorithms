@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autocomplete from a trie - Python Project Lab</title>
+<meta name="description" content="Build an autocomplete search box on a trie in Python: prefix walk, depth-first collection, and the cost against a plain list scan.">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>
+  .path-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .path-row .arrow { color: #4b6188; font: 600 13px/1 var(--mono); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips .cell { cursor: default; }
+  #q { flex: 1 1 200px; }
+</style>
+</head>
+<body data-page="trie" data-py="autocomplete.py">
+<div id="nav"></div>
+
+<main class="page">
+  <p class="crumb"><a href="../index.html">Projects</a> / <span>Autocomplete</span></p>
+  <h1>Project 7: Autocomplete from a trie</h1>
+  <p class="lede">
+    You type two letters into a search box and get the words that start with them, in order, without
+    checking every word in the list. The data structure is a <strong>trie</strong>: a tree where each
+    node is one letter and each path from the root spells a word.
+  </p>
+  <div class="meta">
+    <span class="tag lvl-3">Medium</span>
+    <span class="tag">~55 min</span>
+    <span class="tag">Trie</span>
+    <span class="tag">Python 3</span>
+  </div>
+
+  <section id="demo" style="margin-top:36px">
+    <h2>Try it</h2>
+    <p>
+      The demo holds the same 41 words as the Python file. Type a prefix, or press a button.
+      The top line follows the letters of your prefix through the trie. The bottom line shows the
+      words it found.
+    </p>
+    <div class="demo">
+      <div class="demo-controls">
+        <input id="q" type="text" placeholder="Type a prefix, for example: data" autocomplete="off"
+               spellcheck="false" aria-label="Prefix to search">
+        <button type="button" class="btn ghost small" data-prefix="py">py</button>
+        <button type="button" class="btn ghost small" data-prefix="data">data</button>
+        <button type="button" class="btn ghost small" data-prefix="str">str</button>
+        <button type="button" class="btn ghost small" id="clear">Clear</button>
+      </div>
+      <div class="stage" style="flex-direction:column;align-items:stretch;gap:16px">
+        <div>
+          <p class="hint" style="margin:0 0 8px">Trie walk</p>
+          <div class="path-row" id="path"></div>
+        </div>
+        <div>
+          <p class="hint" style="margin:0 0 8px">Suggestions (limit 5)</p>
+          <div class="chips" id="sugg"></div>
+        </div>
+      </div>
+      <p class="hint" id="status" style="margin-top:12px">Type a letter to start.</p>
+      <div class="log" id="log" aria-live="polite"></div>
+    </div>
+    <p class="note" style="margin-top:14px">
+      A red letter means the trie has no such path, so there is nothing to suggest. Notice that the
+      walk costs one step per letter, not one step per word.
+    </p>
+  </section>
+
+  <section id="build">
+    <h2>What you will build</h2>
+    <ul>
+      <li>A word list of 41 programming words, loaded at start.</li>
+      <li>A <code class="inline">TrieNode</code> class: one letter, a map of next letters, and an end-of-word flag.</li>
+      <li>A <code class="inline">Trie</code> class with <code class="inline">insert</code>, <code class="inline">contains</code>, <code class="inline">suggest</code> and <code class="inline">count_with_prefix</code>.</li>
+      <li>A depth-first walk that collects suggestions in alphabetical order and stops at a limit.</li>
+      <li>A slow version with a list scan, counted in words checked, so you can compare the work.</li>
+      <li>A printed trace of one prefix walk, letter by letter.</li>
+    </ul>
+    <p class="hint">One file, about 160 lines, standard library only.</p>
+  </section>
+
+  <section id="ideas">
+    <h2>The idea, in plain words</h2>
+    <p>
+      A search box that shows words as you type must answer one question many times:
+      <em>which words start with these letters?</em> The plain answer is a loop. Check every word
+      with <code class="inline">word.startswith(prefix)</code>. With 41 words that costs 41 checks.
+      With 200 000 words it costs 200 000 checks, and the reader waits.
+    </p>
+    <p>
+      A <strong>trie</strong> stores words as a path of letters. The root is empty. The word
+      <code class="inline">data</code> is the path root &rarr; d &rarr; a &rarr; t &rarr; a.
+      Words that start the same share the start of the path: <code class="inline">data</code>,
+      <code class="inline">database</code> and <code class="inline">dataframe</code> share the four
+      nodes d, a, t, a. Only the tail is new.
+    </p>
+    <p>
+      So the prefix lookup does not look at words at all. It walks one node per letter of the
+      prefix. For <code class="inline">"data"</code> that is four steps, whether the list holds
+      41 words or 200 000. Then it collects the endings below that node.
+    </p>
+    <p>
+      Each node needs two fields. <code class="inline">children</code> is a dict from a letter to the
+      next node, so a node can have many or no children. <code class="inline">is_word</code> is a
+      flag that marks the end of a real word. The flag matters: the path for
+      <code class="inline">data</code> is a prefix of <code class="inline">database</code>, so only
+      the flag says which of them is a word in the list.
+    </p>
+    <table class="table">
+      <thead>
+        <tr><th>Task</th><th>Method</th><th>Cost</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Add a word</td><td><code class="inline">insert</code></td><td>One step per letter</td></tr>
+        <tr><td>Test an exact word</td><td><code class="inline">contains</code></td><td>One step per letter</td></tr>
+        <tr><td>Walk to a prefix</td><td><code class="inline">_walk</code></td><td>One step per letter of the prefix</td></tr>
+        <tr><td>Get suggestions</td><td><code class="inline">suggest</code></td><td>Prefix walk plus the nodes below it</td></tr>
+        <tr><td>Count matches</td><td><code class="inline">count_with_prefix</code></td><td>Every node below the prefix</td></tr>
+        <tr><td>Plain list scan</td><td><code class="inline">scan_list</code></td><td>One check per word</td></tr>
+      </tbody>
+    </table>
+    <p>
+      Nothing is free. A trie uses one node per new letter, and each node holds a dict. For a large
+      vocabulary that is more memory than a list of strings. You trade memory for speed.
+    </p>
+  </section>
+
+  <section id="code">
+    <h2>The complete code</h2>
+    <p>
+      Copy this into a file called <code class="inline">autocomplete.py</code>, or use the download
+      link in the footer. The walkthrough below takes it in order.
+    </p>
+    <pre class="code" data-lang="python"><code>&quot;&quot;&quot;Autocomplete from a trie.
+
+A trie is a tree of letters. Each node holds one letter and a map of the
+letters that can follow it. Words with the same start share the same nodes,
+so a prefix lookup walks only the letters of the prefix, not every word.
+
+Run:  python3 autocomplete.py
+&quot;&quot;&quot;
+
+from __future__ import annotations
+
+WORDS = [
+    &quot;algo&quot;, &quot;algorithm&quot;, &quot;algorithms&quot;, &quot;alignment&quot;, &quot;array&quot;, &quot;arrays&quot;,
+    &quot;binary&quot;, &quot;branch&quot;, &quot;data&quot;, &quot;database&quot;, &quot;dataframe&quot;, &quot;dataset&quot;,
+    &quot;debug&quot;, &quot;debugger&quot;, &quot;dict&quot;, &quot;dictionary&quot;, &quot;graph&quot;, &quot;graphs&quot;,
+    &quot;heap&quot;, &quot;list&quot;, &quot;lists&quot;, &quot;loop&quot;, &quot;loops&quot;, &quot;python&quot;, &quot;pythonic&quot;,
+    &quot;queue&quot;, &quot;queues&quot;, &quot;recursion&quot;, &quot;recursive&quot;, &quot;search&quot;, &quot;sort&quot;,
+    &quot;sorting&quot;, &quot;stack&quot;, &quot;stacks&quot;, &quot;string&quot;, &quot;strings&quot;, &quot;tree&quot;, &quot;trees&quot;,
+    &quot;trie&quot;, &quot;tries&quot;, &quot;tuple&quot;,
+]
+
+
+class TrieNode:
+    &quot;&quot;&quot;One letter in the trie.&quot;&quot;&quot;
+
+    __slots__ = (&quot;children&quot;, &quot;is_word&quot;)
+
+    def __init__(self) -&gt; None:
+        self.children: dict[str, &quot;TrieNode&quot;] = {}
+        self.is_word = False
+
+
+class Trie:
+    &quot;&quot;&quot;A prefix tree that stores words and answers prefix queries.&quot;&quot;&quot;
+
+    def __init__(self, words: list[str] | None = None) -&gt; None:
+        self.root = TrieNode()
+        self.size = 0
+        for word in words or ():
+            self.insert(word)
+
+    def insert(self, word: str) -&gt; bool:
+        &quot;&quot;&quot;Add one word. Return True when the word is new.&quot;&quot;&quot;
+        word = word.strip().lower()
+        if not word:
+            return False
+        node = self.root
+        for letter in word:
+            if letter not in node.children:
+                node.children[letter] = TrieNode()
+            node = node.children[letter]
+        if node.is_word:
+            return False
+        node.is_word = True
+        self.size += 1
+        return True
+
+    def _walk(self, prefix: str) -&gt; TrieNode | None:
+        &quot;&quot;&quot;Follow the letters of the prefix. Return the last node or None.&quot;&quot;&quot;
+        node = self.root
+        for letter in prefix:
+            node = node.children.get(letter)
+            if node is None:
+                return None
+        return node
+
+    def contains(self, word: str) -&gt; bool:
+        &quot;&quot;&quot;True when the exact word is stored.&quot;&quot;&quot;
+        node = self._walk(word.strip().lower())
+        return node is not None and node.is_word
+
+    def _collect(self, node: TrieNode, prefix: str,
+                 found: list[str], limit: int) -&gt; None:
+        &quot;&quot;&quot;Depth-first walk below one node, in alphabetical order.&quot;&quot;&quot;
+        if len(found) &gt;= limit:
+            return
+        if node.is_word:
+            found.append(prefix)
+        for letter in sorted(node.children):
+            self._collect(node.children[letter], prefix + letter, found, limit)
+
+    def suggest(self, prefix: str, limit: int = 5) -&gt; list[str]:
+        &quot;&quot;&quot;Return up to limit words that start with prefix.&quot;&quot;&quot;
+        prefix = prefix.strip().lower()
+        node = self._walk(prefix)
+        if node is None:
+            return []
+        found: list[str] = []
+        self._collect(node, prefix, found, limit)
+        return found
+
+    def count_with_prefix(self, prefix: str) -&gt; int:
+        &quot;&quot;&quot;How many stored words start with this prefix.&quot;&quot;&quot;
+        node = self._walk(prefix.strip().lower())
+        if node is None:
+            return 0
+        total = 0
+        stack = [node]
+        while stack:
+            current = stack.pop()
+            if current.is_word:
+                total += 1
+            stack.extend(current.children.values())
+        return total
+
+
+def scan_list(words: list[str], prefix: str, limit: int = 5) -&gt; tuple[list[str], int]:
+    &quot;&quot;&quot;The slow way: check words from the start of a list.
+
+    Return the matches and how many words were checked.
+    &quot;&quot;&quot;
+    prefix = prefix.strip().lower()
+    hits: list[str] = []
+    checked = 0
+    for word in words:
+        checked += 1
+        if word.startswith(prefix):
+            hits.append(word)
+            if len(hits) &gt;= limit:
+                break
+    return hits, checked
+
+
+def show_walk(trie: Trie, prefix: str) -&gt; None:
+    &quot;&quot;&quot;Print the nodes visited while walking one prefix.&quot;&quot;&quot;
+    node = trie.root
+    print(f&#x27;  root has {len(node.children)} letter(s): {sorted(node.children)}&#x27;)
+    for step, letter in enumerate(prefix, start=1):
+        node = node.children.get(letter)
+        if node is None:
+            print(f&quot;  step {step}: letter {letter!r} is not in the tree&quot;)
+            return
+        following = sorted(node.children)
+        print(f&quot;  step {step}: letter {letter!r} -&gt; next letters {following}&quot;)
+
+
+def main() -&gt; None:
+    trie = Trie(WORDS)
+
+    print(&quot;Autocomplete from a trie&quot;)
+    print(&quot;=&quot; * 52)
+    print(f&quot;Words loaded: {len(WORDS)}    trie size: {trie.size}&quot;)
+    print()
+
+    print(&quot;Suggestions (limit 5)&quot;)
+    for prefix in (&quot;py&quot;, &quot;data&quot;, &quot;str&quot;, &quot;al&quot;, &quot;zz&quot;):
+        hits = trie.suggest(prefix, limit=5)
+        answer = &quot;, &quot;.join(hits) if hits else &quot;no match&quot;
+        print(f&quot;  {prefix:&lt;8} -&gt; {answer}&quot;)
+
+    print()
+    print(&quot;Words with a prefix&quot;)
+    for prefix in (&quot;a&quot;, &quot;data&quot;, &quot;st&quot;, &quot;zz&quot;):
+        print(f&quot;  {prefix:&lt;8} {trie.count_with_prefix(prefix):&gt;2}&quot;)
+
+    print()
+    print(&#x27;Walk for the prefix &quot;data&quot;&#x27;)
+    show_walk(trie, &quot;data&quot;)
+
+    print()
+    print(&quot;List scan versus trie walk&quot;)
+    print(f&#x27;  {&quot;prefix&quot;:&lt;10}{&quot;list checks&quot;:&gt;12}{&quot;trie letters&quot;:&gt;14}{&quot;same answer&quot;:&gt;13}&#x27;)
+    for prefix in (&quot;s&quot;, &quot;data&quot;, &quot;py&quot;, &quot;zz&quot;):
+        hits, checked = scan_list(WORDS, prefix, limit=5)
+        same = hits == trie.suggest(prefix, limit=5)
+        print(f&quot;  {prefix:&lt;10}{checked:&gt;12}{len(prefix):&gt;14}{str(same):&gt;13}&quot;)
+
+    print()
+    print(&quot;A list must check every word when few matches exist:&quot;)
+    print(f&#x27;  &quot;py&quot; checks {scan_list(WORDS, &quot;py&quot;)[1]} words, trie walks 2 letters&#x27;)
+    print()
+    print(f&#x27;Stored &quot;python&quot; twice: {trie.insert(&quot;python&quot;)} (False means already there)&#x27;)
+    print(f&#x27;Unknown word &quot;java&quot;: {trie.contains(&quot;java&quot;)}&#x27;)
+    print(f&quot;Trie size after the repeat: {trie.size}&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()</code></pre>
+  </section>
+
+  <section id="walkthrough">
+    <h2>Walkthrough</h2>
+
+    <div class="walk">
+      <h3><span class="n">1</span> The word list</h3>
+      <p>
+        The app needs words before it needs a trie. The list is plain strings, written in
+        alphabetical order, so the printed suggestions are easy to check by eye.
+      </p>
+      <pre class="code" data-lang="python"><code>WORDS = [
+    "algo", "algorithm", "algorithms", "alignment", "array", "arrays",
+    "binary", "branch", "data", "database", "dataframe", "dataset",
+    ...
+    "trie", "tries", "tuple",
+]</code></pre>
+      <p class="note">
+        A real app reads the words from a file or a database. The trie code does not change, because
+        it takes any list of strings.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">2</span> A node is one letter</h3>
+      <p>
+        <code class="inline">TrieNode</code> has no letter of its own. The letter is the key in the
+        parent's <code class="inline">children</code> dict. That keeps the node small, and it makes
+        <code class="inline">children[letter]</code> the natural way to move down.
+      </p>
+      <pre class="code" data-lang="python"><code>class TrieNode:
+    """One letter in the trie."""
+
+    __slots__ = ("children", "is_word")
+
+    def __init__(self) -> None:
+        self.children: dict[str, "TrieNode"] = {}
+        self.is_word = False</code></pre>
+      <p>
+        <code class="inline">__slots__</code> stops Python from giving every node a hidden
+        <code class="inline">__dict__</code>. With millions of nodes that saves a lot of memory, and
+        the code stays the same.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">3</span> Insert walks and creates</h3>
+      <p>
+        Insert takes the word one letter at a time. If the child for that letter is missing, it
+        makes a new node. Then it moves to that child. At the end of the word, it marks the last
+        node as a word.
+      </p>
+      <pre class="code" data-lang="python"><code>        node = self.root
+        for letter in word:
+            if letter not in node.children:
+                node.children[letter] = TrieNode()
+            node = node.children[letter]
+        if node.is_word:
+            return False
+        node.is_word = True
+        self.size += 1
+        return True</code></pre>
+      <p>
+        The check <code class="inline">if node.is_word: return False</code> keeps the count honest.
+        Two copies of <code class="inline">"python"</code> must not make the size two. Insert says
+        when the word is new, so <code class="inline">main()</code> can print the answer.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">4</span> Why the word list is lowercased</h3>
+      <p>
+        Both <code class="inline">insert</code> and the lookup methods call
+        <code class="inline">.strip().lower()</code>. That gives one rule for the whole app:
+        a node key is always a lowercase letter. Without that rule,
+        <code class="inline">"Python"</code> would go down a different path than
+        <code class="inline">"python"</code>, and the reader would get no suggestions.
+      </p>
+      <p class="note">
+        An empty word returns <code class="inline">False</code> and adds nothing. The root node is
+        not a word, so a user who types nothing should get no suggestions.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">5</span> Follow a prefix, stop when a letter is missing</h3>
+      <p>
+        <code class="inline">_walk</code> is the heart of the lookup. It follows the letters and
+        returns the node at the end of the prefix, or <code class="inline">None</code> if the trie
+        has no such path. The underscore says the method is for use inside the class.
+      </p>
+      <pre class="code" data-lang="python"><code>    def _walk(self, prefix: str) -&gt; TrieNode | None:
+        """Follow the letters of the prefix. Return the last node or None."""
+        node = self.root
+        for letter in prefix:
+            node = node.children.get(letter)
+            if node is None:
+                return None
+        return node</code></pre>
+      <p>
+        <code class="inline">.get(letter)</code> returns <code class="inline">None</code> instead of
+        raising <code class="inline">KeyError</code>, so a missing letter is a normal answer, not a
+        crash. The demo shows that letter in red.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">6</span> Suggest: walk, then collect</h3>
+      <p>
+        <code class="inline">suggest</code> walks to the prefix node, then asks for words below it.
+        The limit stops the walk early, because the reader only sees five lines. When the walk
+        fails, the answer is an empty list, which is a safe value for the caller.
+      </p>
+      <pre class="code" data-lang="python"><code>    def suggest(self, prefix: str, limit: int = 5) -&gt; list[str]:
+        """Return up to limit words that start with prefix."""
+        prefix = prefix.strip().lower()
+        node = self._walk(prefix)
+        if node is None:
+            return []
+        found: list[str] = []
+        self._collect(node, prefix, found, limit)
+        return found</code></pre>
+      <p class="note">
+        The prefix itself can be a word, so the node you stop on may have
+        <code class="inline">is_word = True</code>. <code class="inline">_collect</code> checks the
+        node before it checks the children, so <code class="inline">"data"</code> comes before
+        <code class="inline">"database"</code>.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">7</span> Collect with a depth-first walk</h3>
+      <p>
+        <code class="inline">_collect</code> visits one node, then each child. It carries the prefix
+        it has built so far, so at a word node it can add the whole word to the list without any
+        backtracking. Children are visited in sorted order, which gives alphabetical output for
+        free.
+      </p>
+      <pre class="code" data-lang="python"><code>    def _collect(self, node: TrieNode, prefix: str,
+                 found: list[str], limit: int) -&gt; None:
+        """Depth-first walk below one node, in alphabetical order."""
+        if len(found) &gt;= limit:
+            return
+        if node.is_word:
+            found.append(prefix)
+        for letter in sorted(node.children):
+            self._collect(node.children[letter], prefix + letter, found, limit)</code></pre>
+      <p>
+        The first line is the stop rule. Without it, a prefix such as <code class="inline">"a"</code>
+        would return all six matches, and a bigger list would walk thousands of nodes for five
+        lines on screen. The recursive call keeps the code short: nine lines do the whole job.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">8</span> Count words under a prefix</h3>
+      <p>
+        <code class="inline">count_with_prefix</code> answers a different question: how many words
+        are below this node? It uses a stack instead of recursion. Push the start node, then pop
+        nodes until the stack is empty, add one for each word node, and push the children.
+      </p>
+      <pre class="code" data-lang="python"><code>        total = 0
+        stack = [node]
+        while stack:
+            current = stack.pop()
+            if current.is_word:
+                total += 1
+            stack.extend(current.children.values())
+        return total</code></pre>
+      <p class="note">
+        A stack here means "last in, first out", so the walk goes deep first. The order does not
+        matter for a count, and the loop avoids Python's recursion limit on a deep trie.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">9</span> The slow way, and how to count the work</h3>
+      <p>
+        You cannot judge a data structure without a comparison. <code class="inline">scan_list</code>
+        does the simple thing: check words from the start of the list, stop when it has enough
+        matches, and report how many words it looked at.
+      </p>
+      <pre class="code" data-lang="python"><code>    for word in words:
+        checked += 1
+        if word.startswith(prefix):
+            hits.append(word)
+            if len(hits) &gt;= limit:
+                break
+    return hits, checked</code></pre>
+      <p>
+        The count is the honest measure. For <code class="inline">"s"</code> the list scan checks
+        34 words before it has five matches. For <code class="inline">"py"</code> only two words
+        match, so it checks all 41. The trie walks two letters in both cases.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">10</span> Show one walk, letter by letter</h3>
+      <p>
+        <code class="inline">show_walk</code> makes the structure visible. It prints the root
+        letters, then each letter of <code class="inline">"data"</code> with the letters that may
+        follow. That output is the best proof that the nodes are shared.
+      </p>
+      <pre class="code" data-lang="python"><code>    for step, letter in enumerate(prefix, start=1):
+        node = node.children.get(letter)
+        if node is None:
+            print(f"  step {step}: letter {letter!r} is not in the tree")
+            return
+        following = sorted(node.children)
+        print(f"  step {step}: letter {letter!r} -&gt; next letters {following}")</code></pre>
+      <p>
+        After <code class="inline">"dat"</code>, the only next letter is
+        <code class="inline">"a"</code>, because every stored word that starts with
+        <code class="inline">"dat"</code> continues with <code class="inline">"a"</code>. After
+        <code class="inline">"data"</code>, three letters follow: b, f and s, for database,
+        dataframe and dataset.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">11</span> The report in main</h3>
+      <p>
+        <code class="inline">main()</code> runs the whole idea in order: suggestions for five
+        prefixes, prefix counts, one detailed walk, the comparison table, and two edge cases. It
+        prints nothing that the code does not prove.
+      </p>
+      <pre class="code" data-lang="python"><code>    print(f'Stored "python" twice: {trie.insert("python")} (False means already there)')
+    print(f'Unknown word "java": {trie.contains("java")}')
+    print(f"Trie size after the repeat: {trie.size}")</code></pre>
+      <p class="note">
+        The repeat insert returns <code class="inline">False</code> and the size stays 41. That one
+        line shows that <code class="inline">is_word</code> and the counter work together.
+      </p>
+    </div>
+  </section>
+
+  <section id="run">
+    <h2>Run it</h2>
+    <p>Save the file, then run it from a terminal in the same folder.</p>
+    <pre class="code" data-lang="bash"><code>python3 autocomplete.py</code></pre>
+    <p>The real output of this file:</p>
+    <pre class="output"><code>Autocomplete from a trie
+====================================================
+Words loaded: 41    trie size: 41
+
+Suggestions (limit 5)
+  py       -&gt; python, pythonic
+  data     -&gt; data, database, dataframe, dataset
+  str      -&gt; string, strings
+  al       -&gt; algo, algorithm, algorithms, alignment
+  zz       -&gt; no match
+
+Words with a prefix
+  a         6
+  data      4
+  st        4
+  zz        0
+
+Walk for the prefix &quot;data&quot;
+  root has 11 letter(s): [&#x27;a&#x27;, &#x27;b&#x27;, &#x27;d&#x27;, &#x27;g&#x27;, &#x27;h&#x27;, &#x27;l&#x27;, &#x27;p&#x27;, &#x27;q&#x27;, &#x27;r&#x27;, &#x27;s&#x27;, &#x27;t&#x27;]
+  step 1: letter &#x27;d&#x27; -&gt; next letters [&#x27;a&#x27;, &#x27;e&#x27;, &#x27;i&#x27;]
+  step 2: letter &#x27;a&#x27; -&gt; next letters [&#x27;t&#x27;]
+  step 3: letter &#x27;t&#x27; -&gt; next letters [&#x27;a&#x27;]
+  step 4: letter &#x27;a&#x27; -&gt; next letters [&#x27;b&#x27;, &#x27;f&#x27;, &#x27;s&#x27;]
+
+List scan versus trie walk
+  prefix     list checks  trie letters  same answer
+  s                   34             1         True
+  data                41             4         True
+  py                  41             2         True
+  zz                  41             2         True
+
+A list must check every word when few matches exist:
+  &quot;py&quot; checks 41 words, trie walks 2 letters
+
+Stored &quot;python&quot; twice: False (False means already there)
+Unknown word &quot;java&quot;: False
+Trie size after the repeat: 41</code></pre>
+  </section>
+
+  <section id="next">
+    <h2>Try these changes</h2>
+    <ol>
+      <li>Change the limit to 3 in the calls inside <code class="inline">main()</code> and watch the collection stop sooner.</li>
+      <li>Add <code class="inline">remove(word)</code>: clear <code class="inline">is_word</code>, then delete empty branches from the bottom up.</li>
+      <li>Store a count on each node and show it next to each suggestion, as search engines do.</li>
+      <li>Load the words from a file with <code class="inline">open("words.txt")</code>, one word per line, and time 100 000 words against <code class="inline">scan_list</code>.</li>
+      <li>Keep the original spelling: store the word at the end node and return that instead of the path.</li>
+    </ol>
+  </section>
+</main>
+
+<div id="foot"></div>
+<script src="../assets/js/site.js"></script>
+<script>
+(function () {
+  var WORDS = [
+    "algo", "algorithm", "algorithms", "alignment", "array", "arrays",
+    "binary", "branch", "data", "database", "dataframe", "dataset",
+    "debug", "debugger", "dict", "dictionary", "graph", "graphs",
+    "heap", "list", "lists", "loop", "loops", "python", "pythonic",
+    "queue", "queues", "recursion", "recursive", "search", "sort",
+    "sorting", "stack", "stacks", "string", "strings", "tree", "trees",
+    "trie", "tries", "tuple"
+  ];
+  var LIMIT = 5;
+  var input = document.getElementById("q");
+  var pathBox = document.getElementById("path");
+  var suggBox = document.getElementById("sugg");
+  var status = document.getElementById("status");
+  var logBox = document.getElementById("log");
+
+  function makeNode() { return { children: {}, isWord: false }; }
+
+  function build(words) {
+    var root = makeNode(), size = 0;
+    words.forEach(function (word) {
+      var node = root;
+      for (var i = 0; i < word.length; i++) {
+        var ch = word.charAt(i);
+        if (!node.children[ch]) node.children[ch] = makeNode();
+        node = node.children[ch];
+      }
+      if (!node.isWord) { node.isWord = true; size += 1; }
+    });
+    return { root: root, size: size };
+  }
+  var trie = build(WORDS);
+
+  function walk(prefix) {
+    var node = trie.root, steps = [];
+    for (var i = 0; i < prefix.length; i++) {
+      var ch = prefix.charAt(i);
+      var next = node.children[ch];
+      steps.push({ letter: ch, ok: !!next });
+      if (!next) return { node: null, steps: steps };
+      node = next;
+    }
+    return { node: node, steps: steps };
+  }
+
+  function collect(node, prefix, out) {
+    if (out.length >= LIMIT) return;
+    if (node.isWord) out.push(prefix);
+    Object.keys(node.children).sort().forEach(function (ch) {
+      collect(node.children[ch], prefix + ch, out);
+    });
+  }
+
+  function scanChecks(prefix) {
+    var checked = 0, hits = 0;
+    for (var i = 0; i < WORDS.length; i++) {
+      checked += 1;
+      if (WORDS[i].indexOf(prefix) === 0) {
+        hits += 1;
+        if (hits >= LIMIT) break;
+      }
+    }
+    return checked;
+  }
+
+  function cell(text, cls) {
+    var node = document.createElement("div");
+    node.className = "cell" + (cls ? " " + cls : "");
+    node.textContent = text;
+    return node;
+  }
+
+  function note(text) {
+    var line = document.createElement("div");
+    line.textContent = text;
+    logBox.appendChild(line);
+    while (logBox.children.length > 9) logBox.removeChild(logBox.firstChild);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  function run() {
+    var prefix = input.value.trim().toLowerCase();
+    pathBox.innerHTML = "";
+    suggBox.innerHTML = "";
+    pathBox.appendChild(cell("root", "dim"));
+
+    if (!prefix) {
+      status.textContent = "Type a letter to start.";
+      return;
+    }
+
+    var found = walk(prefix);
+    found.steps.forEach(function (step) {
+      var arrow = document.createElement("span");
+      arrow.className = "arrow";
+      arrow.textContent = "\u2192";
+      pathBox.appendChild(arrow);
+      pathBox.appendChild(cell(step.letter, step.ok ? "" : "bad"));
+    });
+
+    if (!found.node) {
+      status.textContent = "No node for that path. Nothing to suggest.";
+      note('walk "' + prefix + '" failed: no child for that letter');
+      return;
+    }
+
+    var words = [];
+    collect(found.node, prefix, words);
+    words.forEach(function (word) {
+      var chip = cell(word, word === prefix ? "good" : "");
+      suggBox.appendChild(chip);
+    });
+    if (!words.length) suggBox.appendChild(cell("no word ends here", "dim"));
+
+    var tail = "";
+    if (prefix.length === 1) tail = wordCount(prefix);
+    status.textContent = "Walked " + prefix.length + " letter(s) and found " + words.length +
+      " suggestion(s). The list scan would check " + scanChecks(prefix) + " words." + tail;
+    note('suggest("' + prefix + '") -> ' + (words.length ? words.join(", ") : "no match"));
+  }
+
+  function wordCount(prefix) {
+    var found = walk(prefix);
+    if (!found.node) return "";
+    var all = [], node = found.node;
+    (function walkAll(n, p) {
+      if (all.length > 60) return;
+      if (n.isWord) all.push(p);
+      Object.keys(n.children).forEach(function (ch) { walkAll(n.children[ch], p + ch); });
+    })(node, prefix);
+    return "  Words under this node: " + all.length + ".";
+  }
+
+  input.addEventListener("input", run);
+  Array.prototype.forEach.call(document.querySelectorAll("[data-prefix]"), function (btn) {
+    btn.addEventListener("click", function () {
+      input.value = btn.getAttribute("data-prefix");
+      run();
+    });
+  });
+  document.getElementById("clear").addEventListener("click", function () {
+    input.value = "";
+    run();
+    input.focus();
+  });
+
+  run();
+})();
+</script>
+</body>
+</html>

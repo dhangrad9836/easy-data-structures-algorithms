@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Music playlist with a linked list - Python Project Lab</title>
+<meta name="description" content="Build a music playlist in Python as a singly linked list: add, insert, find, remove and play songs, with a full code walkthrough and a browser demo.">
+<link rel="stylesheet" href="../assets/css/style.css">
+</head>
+<body data-page="linked-list" data-py="playlist.py">
+<div id="nav"></div>
+<main class="page">
+  <p class="crumb"><a href="../index.html">Projects</a> / <span>Music playlist</span></p>
+  <h1>Project 3: A playlist built from linked nodes</h1>
+  <p class="lede">
+    You build a music playlist where each song points to the next song.
+    The app adds, inserts, finds, removes and plays songs, and it teaches you
+    how a linked list really works under the surface.
+  </p>
+  <div class="meta"><span class="tag lvl-2">Easy</span><span class="tag">~45 min</span><span class="tag">Linked list</span><span class="tag">Python 3</span></div>
+
+  <section id="demo">
+    <h2>Try it</h2>
+    <p>
+      This demo runs the same rules as the Python code. Add songs, remove one,
+      and use <strong>Next</strong> to walk the chain one node at a time.
+      <strong>Play all</strong> walks from the head to the end.
+    </p>
+    <div class="demo">
+      <div class="demo-controls">
+        <input id="title" type="text" placeholder="Song title" maxlength="18" aria-label="Song title">
+        <input id="artist" type="text" placeholder="Artist" maxlength="16" aria-label="Artist">
+        <button class="btn small" type="button" id="add-end">Add to end</button>
+        <button class="btn ghost small" type="button" id="add-front">Add to front</button>
+        <button class="btn ghost small" type="button" id="remove">Remove title</button>
+        <button class="btn small" type="button" id="play">Play all</button>
+        <button class="btn ghost small" type="button" id="next">Next</button>
+        <button class="btn ghost small" type="button" id="reset">Reset</button>
+      </div>
+      <div class="stage" id="chain" aria-live="polite"></div>
+      <p class="hint" id="status" style="margin-top:12px">length 0</p>
+      <div class="log" id="log"></div>
+    </div>
+  </section>
+
+  <section id="build">
+    <h2>What you will build</h2>
+    <ul>
+      <li>A <code class="inline">Song</code> class. Each song is a <strong>node</strong>: it holds a title, an artist, and a link to the next song.</li>
+      <li>A <code class="inline">Playlist</code> class that keeps one link, <code class="inline">head</code>, to the first song.</li>
+      <li>Four ways to add songs: at the end, at the front, after a given title, and nowhere when the title is missing.</li>
+      <li>Remove songs in three cases: the head, a middle song, and a title that is not in the list.</li>
+      <li><code class="inline">find</code> and <code class="inline">position</code> to look up a song by title.</li>
+      <li><code class="inline">chain()</code> to print the list as text, and <code class="inline">play_all()</code> to walk it from start to end.</li>
+    </ul>
+    <p class="note">
+      The app prints its own tests. You see the empty list, each change to the chain,
+      and the two failures that matter: an unknown title and an empty playlist.
+    </p>
+  </section>
+
+  <section id="ideas">
+    <h2>The idea, in plain words</h2>
+    <p>
+      A <strong>node</strong> is a small object that holds one item of data and a link.
+      In this project the data is a song. The link is a variable named <code class="inline">next</code>
+      that points to another node, or to <code class="inline">None</code> when there is nothing after it.
+    </p>
+    <p>
+      A <strong>linked list</strong> is a chain of nodes. The list itself does not store every song.
+      It stores one link, <code class="inline">head</code>, to the first node. From the head you follow
+      <code class="inline">next</code> to the second node, then to the third, and so on. The last node
+      points to <code class="inline">None</code>, and that <code class="inline">None</code> tells you the chain has ended.
+      This pointer to the next node is also called a <strong>pointer</strong>.
+    </p>
+    <p>
+      Why not use a normal Python list? A list stores its items side by side in one block of memory.
+      A linked list spreads the nodes out and connects them with links. That changes the cost of each task.
+      Read the table with care: the "big O" notes tell you how the work grows when the list gets long.
+    </p>
+    <div class="panel">
+      <table class="table">
+        <thead>
+          <tr><th>Task</th><th>Python list</th><th>Linked list</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Add at the end</td><td>Fast, O(1) on average</td><td>Slow, O(n): walk to the last node</td></tr>
+          <tr><td>Add at the front</td><td>Slow, O(n): every item moves</td><td>Fast, O(1): two links change</td></tr>
+          <tr><td>Read song number 500</td><td>Fast, O(1): direct index</td><td>Slow, O(n): follow 500 links</td></tr>
+          <tr><td>Find a title</td><td>Slow, O(n): check each item</td><td>Slow, O(n): check each node</td></tr>
+          <tr><td>Remove the first item</td><td>Slow, O(n): items move</td><td>Fast, O(1): move the head</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note warn">
+      A linked list is a tool for a job, not an upgrade to a list. Use it when you add and remove
+      items at the front again and again. Use a Python list when you need fast access by position.
+    </p>
+  </section>
+
+  <section id="code">
+    <h2>The complete code</h2>
+    <p>
+      This is the whole app in one file. It uses the standard library only.
+      Save it as <code class="inline">playlist.py</code> and run it with <code class="inline">python3 playlist.py</code>.
+    </p>
+    <pre class="code" data-lang="python"><code>"""playlist.py - a music playlist built as a singly linked list.
+
+A linked list stores each item in a small object called a node. The node holds
+the item and a link (a pointer) to the next node. The playlist keeps one link,
+``head``, to the first node. From that link you can reach every song.
+
+Run it:
+    python3 playlist.py
+"""
+
+from __future__ import annotations
+
+from typing import Iterator, List, Optional
+
+
+class Song:
+    """One node in the chain: a title, an artist, and a link to the next song."""
+
+    def __init__(self, title: str, artist: str) -&gt; None:
+        self.title: str = title
+        self.artist: str = artist
+        self.next: Optional["Song"] = None
+
+    def __repr__(self) -&gt; str:
+        return f"Song({self.title!r}, {self.artist!r})"
+
+
+class Playlist:
+    """A singly linked list of songs. The head is the first song."""
+
+    def __init__(self) -&gt; None:
+        self.head: Optional[Song] = None
+        self.length = 0
+
+    def __len__(self) -&gt; int:
+        return self.length
+
+    def __iter__(self) -&gt; Iterator[Song]:
+        node = self.head
+        while node is not None:
+            yield node
+            node = node.next
+
+    def append(self, title: str, artist: str) -&gt; Song:
+        """Add a song at the end. Walk to the last node, then link to it."""
+        song = Song(title, artist)
+        if self.head is None:
+            self.head = song
+            self.length = 1
+            return song
+        node = self.head
+        while node.next is not None:
+            node = node.next
+        node.next = song
+        self.length += 1
+        return song
+
+    def prepend(self, title: str, artist: str) -&gt; Song:
+        """Add a song at the front. The new node points at the old head."""
+        song = Song(title, artist)
+        song.next = self.head
+        self.head = song
+        self.length += 1
+        return song
+
+    def insert_after(self, after_title: str, title: str, artist: str) -&gt; bool:
+        """Add a song directly after the first song with that title."""
+        anchor = self.find(after_title)
+        if anchor is None:
+            return False
+        song = Song(title, artist)
+        song.next = anchor.next
+        anchor.next = song
+        self.length += 1
+        return True
+
+    def find(self, title: str) -&gt; Optional[Song]:
+        """Return the first node with this title, or None."""
+        for song in self:
+            if song.title == title:
+                return song
+        return None
+
+    def position(self, title: str) -&gt; int:
+        """Return the 1-based position of a title, or 0 when it is missing."""
+        for index, song in enumerate(self, start=1):
+            if song.title == title:
+                return index
+        return 0
+
+    def remove(self, title: str) -&gt; bool:
+        """Unlink the first song with this title. Return True when it was found."""
+        previous: Optional[Song] = None
+        node = self.head
+        while node is not None and node.title != title:
+            previous = node
+            node = node.next
+        if node is None:
+            return False
+        if previous is None:
+            self.head = node.next
+        else:
+            previous.next = node.next
+        node.next = None
+        self.length -= 1
+        return True
+
+    def to_list(self) -&gt; List[str]:
+        """Return the titles in order, as a normal Python list."""
+        return [song.title for song in self]
+
+    def chain(self) -&gt; str:
+        """Show the links in text form, for example A -&gt; B -&gt; None."""
+        if self.head is None:
+            return "None"
+        return " -&gt; ".join(self.to_list()) + " -&gt; None"
+
+    def play_all(self) -&gt; None:
+        """Walk the chain from the head and print every song."""
+        if self.head is None:
+            print("The playlist is empty. Nothing to play.")
+            return
+        for index, song in enumerate(self, start=1):
+            print(f"{index:&gt;2}. {song.title} - {song.artist}")
+
+
+def main() -&gt; None:
+    playlist = Playlist()
+
+    print("== 1. An empty playlist ==")
+    print("chain:", playlist.chain())
+    print("songs:", len(playlist))
+    playlist.play_all()
+    print()
+
+    print("== 2. Add songs at the end ==")
+    playlist.append("Intro", "The Setups")
+    playlist.append("Skyline", "Neon Hours")
+    playlist.append("Outro", "The Setups")
+    print("chain:", playlist.chain())
+    print("songs:", len(playlist))
+    print()
+
+    print("== 3. Add a song at the front ==")
+    playlist.prepend("Wake Up", "Morning Bus")
+    print("chain:", playlist.chain())
+    print()
+
+    print("== 4. Add a song after 'Skyline' ==")
+    added = playlist.insert_after("Skyline", "Night Drive", "Neon Hours")
+    print("insert_after -&gt;", added)
+    print("chain:", playlist.chain())
+    print()
+
+    print("== 5. A title that is not in the list ==")
+    print("insert_after -&gt;", playlist.insert_after("Ghost Track", "Lost", "Nobody"))
+    print("chain:", playlist.chain())
+    print()
+
+    print("== 6. Find a song ==")
+    print("find('Skyline') -&gt;", playlist.find("Skyline"))
+    print("position of 'Skyline':", playlist.position("Skyline"))
+    print("position of 'Ghost Track':", playlist.position("Ghost Track"))
+    print()
+
+    print("== 7. Play every song ==")
+    playlist.play_all()
+    print()
+
+    print("== 8. Remove the head ==")
+    print("remove('Wake Up') -&gt;", playlist.remove("Wake Up"))
+    print("head is now:", playlist.head.title)
+    print("chain:", playlist.chain())
+    print()
+
+    print("== 9. Remove a middle song ==")
+    print("remove('Night Drive') -&gt;", playlist.remove("Night Drive"))
+    print("chain:", playlist.chain())
+    print("songs:", len(playlist))
+    print()
+
+    print("== 10. Remove a song that is not there ==")
+    print("remove('Ghost Track') -&gt;", playlist.remove("Ghost Track"))
+    print("chain:", playlist.chain())
+
+
+if __name__ == "__main__":
+    main()
+</code></pre>
+  </section>
+
+  <section id="walkthrough">
+    <h2>Walkthrough</h2>
+
+    <div class="walk">
+      <h3><span class="n">1</span> Start with the node</h3>
+      <p>
+        Every structure in this project stands on one small class. A song has a title and an artist.
+        It also has a link named <code class="inline">next</code>, which starts as <code class="inline">None</code>
+        because a new song is alone in the world.
+      </p>
+      <pre class="code" data-lang="python"><code>class Song:
+    """One node in the chain: a title, an artist, and a link to the next song."""
+
+    def __init__(self, title: str, artist: str) -> None:
+        self.title: str = title
+        self.artist: str = artist
+        self.next: Optional["Song"] = None</code></pre>
+      <p class="note">
+        <code class="inline">Optional["Song"]</code> means "a Song, or None". The quotes let the class
+        refer to itself before the class body has finished. They also keep the code valid on Python 3.8,
+        where the shorter form <code class="inline">Song | None</code> does not work yet.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">2</span> The playlist keeps one link</h3>
+      <p>
+        The <code class="inline">Playlist</code> class has two attributes: <code class="inline">head</code>,
+        which is the first song or <code class="inline">None</code>, and <code class="inline">length</code>,
+        which counts the songs. An empty playlist has <code class="inline">head = None</code>.
+        That single value is the whole list.
+      </p>
+      <pre class="code" data-lang="python"><code>class Playlist:
+    def __init__(self) -> None:
+        self.head: Optional[Song] = None
+        self.length = 0
+
+    def __len__(self) -> int:
+        return self.length</code></pre>
+      <p>
+        <code class="inline">__len__</code> lets Python answer <code class="inline">len(playlist)</code>.
+        Because you keep a counter, the answer is instant. Without the counter you would have to walk the chain
+        to count the nodes.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">3</span> Walk the chain with a generator</h3>
+      <p>
+        Most methods need the same loop: start at the head, visit each node, stop at <code class="inline">None</code>.
+        Write that loop once, in <code class="inline">__iter__</code>, and every other method can use a simple
+        <code class="inline">for</code> loop.
+      </p>
+      <pre class="code" data-lang="python"><code>    def __iter__(self) -> Iterator[Song]:
+        node = self.head
+        while node is not None:
+            yield node
+            node = node.next</code></pre>
+      <p>
+        <code class="inline">yield</code> makes this a generator: it produces one song, waits, then continues.
+        The loop works because <code class="inline">node = node.next</code> moves the local variable forward.
+        When <code class="inline">node</code> becomes <code class="inline">None</code>, the loop ends.
+      </p>
+      <p class="note">
+        If you forget that last line, the loop never moves. The program runs forever on the first node.
+        This is the most common bug in linked list code.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">4</span> Add a song at the end</h3>
+      <p>
+        The list has no index, so you cannot jump to the end. You walk until you find the node whose
+        <code class="inline">next</code> is <code class="inline">None</code>. That node is the last one.
+        Point its <code class="inline">next</code> at the new song.
+      </p>
+      <pre class="code" data-lang="python"><code>    def append(self, title: str, artist: str) -> Song:
+        song = Song(title, artist)
+        if self.head is None:
+            self.head = song
+            self.length = 1
+            return song
+        node = self.head
+        while node.next is not None:
+            node = node.next
+        node.next = song
+        self.length += 1
+        return song</code></pre>
+      <p>
+        The empty list is a special case, and it needs its own branch. If <code class="inline">head</code>
+        is <code class="inline">None</code>, the loop cannot start, so the new song becomes the head.
+        Test an empty list first. It is the case that breaks most first drafts.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">5</span> Add a song at the front</h3>
+      <p>
+        This is the operation a linked list does best. Two lines, no walking, no moving of data.
+        The new song points at the old head, then the head moves to the new song.
+      </p>
+      <pre class="code" data-lang="python"><code>    def prepend(self, title: str, artist: str) -> Song:
+        song = Song(title, artist)
+        song.next = self.head
+        self.head = song
+        self.length += 1
+        return song</code></pre>
+      <p class="note">
+        The order matters. If you set <code class="inline">self.head = song</code> first, the old chain is lost,
+        because nothing points to it any more. Save the old head in the new node first.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">6</span> Insert after a title</h3>
+      <p>
+        To insert in the middle you need the node that comes before the new song. Here you find that node
+        by title, then change two links. First point the new song at the node after the anchor.
+        Then point the anchor at the new song.
+      </p>
+      <pre class="code" data-lang="python"><code>    def insert_after(self, after_title: str, title: str, artist: str) -> bool:
+        anchor = self.find(after_title)
+        if anchor is None:
+            return False
+        song = Song(title, artist)
+        song.next = anchor.next
+        anchor.next = song
+        self.length += 1
+        return True</code></pre>
+      <p>
+        Look at what the wrong order would do:
+      </p>
+      <pre class="code" data-lang="python"><code>anchor.next = song       # the rest of the chain is now lost
+song.next = anchor.next  # this points the song at itself</code></pre>
+      <p>
+        The second line reads <code class="inline">anchor.next</code> after it changed, so the new song points
+        at itself. The list becomes a loop, and the walk from step 3 never ends.
+        Save the forward link before you overwrite it.
+      </p>
+      <p>
+        The method returns <code class="inline">True</code> or <code class="inline">False</code>, so the caller
+        knows if the anchor was found. A silent failure is harder to debug.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">7</span> Find a song by title</h3>
+      <p>
+        Search is a simple walk. Compare each title, return the first match, and return
+        <code class="inline">None</code> after the loop. This costs O(n) time: in the worst case you check every node.
+      </p>
+      <pre class="code" data-lang="python"><code>    def find(self, title: str) -> Optional[Song]:
+        for song in self:
+            if song.title == title:
+                return song
+        return None
+
+    def position(self, title: str) -> int:
+        for index, song in enumerate(self, start=1):
+            if song.title == title:
+                return index
+        return 0</code></pre>
+      <p>
+        <code class="inline">enumerate(self, start=1)</code> gives you the count as you walk, so
+        <code class="inline">position</code> needs no extra variable. Position 0 means "not found",
+        which matches the way Python list indexes start at 0.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">8</span> Remove a song and keep the previous node</h3>
+      <p>
+        To remove a node you must change the link that points to it. That link lives in the previous node,
+        so the loop keeps two variables: <code class="inline">previous</code> and <code class="inline">node</code>.
+        When the loop finds the title, <code class="inline">previous.next</code> skips over the node.
+      </p>
+      <pre class="code" data-lang="python"><code>    def remove(self, title: str) -> bool:
+        previous: Optional[Song] = None
+        node = self.head
+        while node is not None and node.title != title:
+            previous = node
+            node = node.next
+        if node is None:
+            return False
+        if previous is None:
+            self.head = node.next
+        else:
+            previous.next = node.next
+        node.next = None
+        self.length -= 1
+        return True</code></pre>
+      <p>
+        Read the branches in order. If <code class="inline">node</code> is <code class="inline">None</code>,
+        the walk reached the end and the title is missing: return <code class="inline">False</code>.
+        If <code class="inline">previous</code> is still <code class="inline">None</code>, the match is the head,
+        so the head must move. In every other case the previous node skips the match.
+      </p>
+      <p class="note">
+        <code class="inline">node.next = None</code> is not required, but it helps. The removed node now
+        points to nothing, so a later bug cannot follow a link into a list it has left.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">9</span> Show the chain as text</h3>
+      <p>
+        A picture of the links helps you trust the code. <code class="inline">to_list</code> turns the chain into
+        a normal list of titles. <code class="inline">chain</code> joins those titles with arrows and adds
+        <code class="inline">None</code> at the end, so an empty list and a one-song list look different.
+      </p>
+      <pre class="code" data-lang="python"><code>    def to_list(self) -> List[str]:
+        return [song.title for song in self]
+
+    def chain(self) -> str:
+        if self.head is None:
+            return "None"
+        return " -> ".join(self.to_list()) + " -> None"</code></pre>
+      <p>
+        The output <code class="inline">Intro -&gt; Skyline -&gt; Outro -&gt; None</code> reads like the diagram
+        you would draw on paper. Use this output in your own tests.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">10</span> Play every song</h3>
+      <p>
+        The last method is the app itself. It walks the chain from the head and prints the position,
+        the title and the artist. When the playlist is empty it says so instead of printing nothing.
+      </p>
+      <pre class="code" data-lang="python"><code>    def play_all(self) -> None:
+        if self.head is None:
+            print("The playlist is empty. Nothing to play.")
+            return
+        for index, song in enumerate(self, start=1):
+            print(f"{index:>2}. {song.title} - {song.artist}")</code></pre>
+      <p>
+        <code class="inline">{index:&gt;2}</code> pads the number to two characters, so the titles line up.
+        The <code class="inline">return</code> after the message stops the method before the loop starts.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">11</span> Run the tests in main()</h3>
+      <p>
+        <code class="inline">main()</code> builds a playlist and runs the interesting cases in order:
+        empty, append, prepend, insert after a real title, insert after a missing title, find, remove the head,
+        remove a middle song, and remove a missing song. Each step prints the chain, so a wrong link shows up at once.
+      </p>
+      <pre class="code" data-lang="python"><code>    print("== 8. Remove the head ==")
+    print("remove('Wake Up') ->", playlist.remove("Wake Up"))
+    print("head is now:", playlist.head.title)
+    print("chain:", playlist.chain())</code></pre>
+      <p>
+        Chapter-style print lines are cheap to write and easy to read. They also make a good base for
+        <code class="inline">assert</code> statements later.
+      </p>
+    </div>
+  </section>
+
+  <section id="run">
+    <h2>Run it</h2>
+    <p>Save the file, then run it from the folder that holds <code class="inline">playlist.py</code>.</p>
+    <pre class="code" data-lang="bash"><code>python3 playlist.py</code></pre>
+    <p>You should see this output:</p>
+    <pre class="output"><code>== 1. An empty playlist ==
+chain: None
+songs: 0
+The playlist is empty. Nothing to play.
+
+== 2. Add songs at the end ==
+chain: Intro -&gt; Skyline -&gt; Outro -&gt; None
+songs: 3
+
+== 3. Add a song at the front ==
+chain: Wake Up -&gt; Intro -&gt; Skyline -&gt; Outro -&gt; None
+
+== 4. Add a song after 'Skyline' ==
+insert_after -&gt; True
+chain: Wake Up -&gt; Intro -&gt; Skyline -&gt; Night Drive -&gt; Outro -&gt; None
+
+== 5. A title that is not in the list ==
+insert_after -&gt; False
+chain: Wake Up -&gt; Intro -&gt; Skyline -&gt; Night Drive -&gt; Outro -&gt; None
+
+== 6. Find a song ==
+find('Skyline') -&gt; Song('Skyline', 'Neon Hours')
+position of 'Skyline': 3
+position of 'Ghost Track': 0
+
+== 7. Play every song ==
+ 1. Wake Up - Morning Bus
+ 2. Intro - The Setups
+ 3. Skyline - Neon Hours
+ 4. Night Drive - Neon Hours
+ 5. Outro - The Setups
+
+== 8. Remove the head ==
+remove('Wake Up') -&gt; True
+head is now: Intro
+chain: Intro -&gt; Skyline -&gt; Night Drive -&gt; Outro -&gt; None
+
+== 9. Remove a middle song ==
+remove('Night Drive') -&gt; True
+chain: Intro -&gt; Skyline -&gt; Outro -&gt; None
+songs: 3
+
+== 10. Remove a song that is not there ==
+remove('Ghost Track') -&gt; False
+chain: Intro -&gt; Skyline -&gt; Outro -&gt; None</code></pre>
+  </section>
+
+  <section id="next">
+    <h2>Try these changes</h2>
+    <ol>
+      <li>Add <code class="inline">remove_all(title)</code>. It removes every song with that title, not only the first.</li>
+      <li>Add <code class="inline">insert_before(title, ...)</code>. It needs the same two-link change as <code class="inline">insert_after</code>, but on the other side of the anchor.</li>
+      <li>Add a <code class="inline">tail</code> link that always points to the last song. Then make <code class="inline">append</code> O(1). Update <code class="inline">tail</code> in <code class="inline">append</code>, <code class="inline">remove</code> and <code class="inline">prepend</code>.</li>
+      <li>Add a <code class="inline">shuffle()</code> method. Turn the chain into a list, shuffle it with <code class="inline">random.shuffle</code>, then build a new chain.</li>
+      <li>Make <code class="inline">play_all</code> accept a callback, so the same method can print songs, write a file, or drive the browser demo.</li>
+    </ol>
+  </section>
+</main>
+<div id="foot"></div>
+<script src="../assets/js/site.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var songs = [];
+  var hot = -1;
+  var timer = null;
+
+  var chain = document.getElementById('chain');
+  var logBox = document.getElementById('log');
+  var status = document.getElementById('status');
+  var titleInput = document.getElementById('title');
+  var artistInput = document.getElementById('artist');
+
+  function log(msg, cls) {
+    if (window.Lab) {
+      window.Lab.log(logBox, msg, cls);
+    } else {
+      var line = document.createElement('div');
+      line.innerHTML = msg;
+      line.className = cls || '';
+      logBox.appendChild(line);
+    }
+  }
+
+  function stopTimer() {
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
+
+  function draw() {
+    chain.innerHTML = '';
+    var head = document.createElement('span');
+    head.className = 'hint';
+    head.textContent = 'head \u2192';
+    chain.appendChild(head);
+
+    if (songs.length === 0) {
+      var none = document.createElement('span');
+      none.className = 'hint';
+      none.textContent = 'None (empty playlist)';
+      chain.appendChild(none);
+    } else {
+      songs.forEach(function (song, i) {
+        var cell = document.createElement('div');
+        cell.className = 'cell' + (i === hot ? ' hot' : (i < hot ? ' dim' : ''));
+        cell.textContent = song.title;
+        cell.title = song.title + ' - ' + song.artist;
+        chain.appendChild(cell);
+
+        var arrow = document.createElement('span');
+        arrow.className = 'hint';
+        arrow.textContent = '\u2192';
+        chain.appendChild(arrow);
+      });
+      var tail = document.createElement('span');
+      tail.className = 'hint';
+      tail.textContent = 'None';
+      chain.appendChild(tail);
+    }
+
+    var where = hot < 0
+      ? 'no node visited yet'
+      : 'at node ' + (hot + 1) + ' of ' + songs.length;
+    status.textContent = 'length ' + songs.length + ' \u00b7 ' + where;
+  }
+
+  function readSong() {
+    var title = titleInput.value.trim();
+    if (!title) {
+      log('Type a title first.', 'no');
+      return null;
+    }
+    var artist = artistInput.value.trim() || 'Unknown';
+    return { title: title, artist: artist };
+  }
+
+  function added(song, where) {
+    hot = -1;
+    stopTimer();
+    draw();
+    log(window.Lab ? window.Lab.tagged(where, song.title + ' - ' + song.artist) : where + ' ' + song.title);
+    titleInput.value = '';
+    artistInput.value = '';
+    titleInput.focus();
+  }
+
+  document.getElementById('add-end').addEventListener('click', function () {
+    var song = readSong();
+    if (!song) return;
+    songs.push(song);
+    added(song, 'append');
+  });
+
+  document.getElementById('add-front').addEventListener('click', function () {
+    var song = readSong();
+    if (!song) return;
+    songs.unshift(song);
+    added(song, 'prepend');
+  });
+
+  document.getElementById('remove').addEventListener('click', function () {
+    var title = titleInput.value.trim();
+    if (!title) {
+      log('Type the title you want to remove.', 'no');
+      return;
+    }
+    var index = -1;
+    for (var i = 0; i < songs.length; i++) {
+      if (songs[i].title === title) {
+        index = i;
+        break;
+      }
+    }
+    if (index < 0) {
+      log(window.Lab ? window.Lab.tagged('remove', title + ' is not in the list') : 'remove ' + title, 'no');
+      return;
+    }
+    var removed = songs.splice(index, 1)[0];
+    hot = -1;
+    stopTimer();
+    draw();
+    var where = index === 0 ? 'removed the head' : 'removed a middle song';
+    log(window.Lab ? window.Lab.tagged(where, removed.title) : where, 'ok');
+    titleInput.value = '';
+    artistInput.value = '';
+  });
+
+  document.getElementById('next').addEventListener('click', function () {
+    stopTimer();
+    if (hot + 1 >= songs.length) {
+      hot = -1;
+      draw();
+      log('Back at the head. Press Next to walk again.');
+      return;
+    }
+    hot += 1;
+    draw();
+    var song = songs[hot];
+    log('node ' + (hot + 1) + ': ' + song.title + ' - ' + song.artist);
+  });
+
+  document.getElementById('play').addEventListener('click', function () {
+    stopTimer();
+    if (songs.length === 0) {
+      log('The playlist is empty. Nothing to play.', 'no');
+      return;
+    }
+    hot = -1;
+    draw();
+    log('play_all(): start at the head');
+    timer = setInterval(function () {
+      if (hot + 1 >= songs.length) {
+        stopTimer();
+        log('Reached None. play_all() stopped.', 'ok');
+        return;
+      }
+      hot += 1;
+      draw();
+      var song = songs[hot];
+      log('  ' + (hot + 1) + '. ' + song.title + ' - ' + song.artist);
+    }, 650);
+  });
+
+  document.getElementById('reset').addEventListener('click', function () {
+    stopTimer();
+    songs = [
+      { title: 'Intro', artist: 'The Setups' },
+      { title: 'Skyline', artist: 'Neon Hours' },
+      { title: 'Outro', artist: 'The Setups' }
+    ];
+    hot = -1;
+    draw();
+    log('Reset to the three songs from main().');
+  });
+
+  titleInput.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') document.getElementById('add-end').click();
+  });
+
+  songs = [
+    { title: 'Intro', artist: 'The Setups' },
+    { title: 'Skyline', artist: 'Neon Hours' },
+    { title: 'Outro', artist: 'The Setups' }
+  ];
+  draw();
+  log('Loaded three songs. head \u2192 Intro \u2192 Skyline \u2192 Outro \u2192 None');
+})();
+</script>
+</body>
+</html>

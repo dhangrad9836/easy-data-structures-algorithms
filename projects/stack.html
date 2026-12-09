@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Undo history with a stack - Python Project Lab</title>
+<meta name="description" content="Build MiniEdit, a small text editor with undo, and learn how a stack works through push, pop and last-in-first-out.">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>
+  .demo-grid { display: grid; grid-template-columns: 1fr 200px; gap: 14px; }
+  @media (max-width: 600px) { .demo-grid { grid-template-columns: 1fr; } }
+  .doc { flex-direction: column; align-items: stretch; justify-content: flex-start; min-height: 138px; gap: 4px; }
+  .doc-line {
+    font: 13.5px/1.5 var(--mono);
+    background: #101a2d;
+    border: 1px solid var(--line-soft);
+    border-radius: 7px;
+    padding: 5px 9px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .doc-empty { color: var(--muted); font-size: 13.5px; margin: 0; }
+  #stack-stage {
+    min-height: 138px;
+    flex-direction: column-reverse;
+    justify-content: flex-start;
+    gap: 6px;
+    align-items: center;
+  }
+</style>
+</head>
+<body data-page="stack" data-py="stack_history.py">
+<div id="nav"></div>
+
+<main class="page">
+  <p class="crumb"><a href="../index.html">Projects</a> / <span>Undo history</span></p>
+  <h1>Project 1: Undo history with a stack</h1>
+  <p class="lede">
+    MiniEdit is a small text editor that can take back your last changes, one at a time.
+    You build it from a stack, you follow every step, and you finish with a program you can run and extend.
+  </p>
+  <div class="meta">
+    <span class="tag lvl-1">Beginner</span>
+    <span class="tag">~30 min</span>
+    <span class="tag">Stack</span>
+    <span class="tag">Python 3</span>
+  </div>
+
+  <section id="demo">
+    <h2>Try it</h2>
+    <p>
+      This demo runs the same idea in your browser. Type a line and press <strong>Add line</strong>.
+      The app saves the old text on the stack first, then changes the text.
+      Press <strong>Undo</strong> to take the newest saved text back.
+      The right side shows the stack: the newest snapshot is on top.
+    </p>
+    <p class="hint">The demo keeps 5 snapshots, so you can see the cap in action quickly.</p>
+    <div class="demo">
+      <div class="demo-controls">
+        <input id="line-input" type="text" placeholder="Type a line of text, for example hello" maxlength="48" aria-label="Line of text">
+        <button class="btn small" id="add-btn" type="button">Add line</button>
+        <button class="btn ghost small" id="undo-btn" type="button">Undo</button>
+        <button class="btn ghost small" id="reset-btn" type="button">Reset</button>
+      </div>
+      <div class="demo-grid">
+        <div>
+          <p class="hint">Document</p>
+          <div class="stage doc" id="doc-stage" aria-live="polite"></div>
+        </div>
+        <div>
+          <p class="hint">Undo stack</p>
+          <div class="stage" id="stack-stage" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="log" id="demo-log" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section id="build">
+    <h2>What you will build</h2>
+    <ul>
+      <li>A text buffer that grows one line at a time, like a very small editor.</li>
+      <li>An <code class="inline">UndoStack</code> class built on a plain Python list.</li>
+      <li>A snapshot system: the app saves the whole old text before each change.</li>
+      <li>A history cap, so the app never keeps more than a fixed number of snapshots.</li>
+      <li>A clear error when you press undo and there is nothing left to undo.</li>
+      <li>A printed view of the stack after every action, so you can watch the structure change.</li>
+    </ul>
+  </section>
+
+  <section id="ideas">
+    <h2>The idea, in plain words</h2>
+    <p>
+      A <strong>stack</strong> is a collection with two rules: you add items at the top, and you
+      remove items from the top. Think of a pile of plates. You put a clean plate on the top of
+      the pile, and you take the top plate first. You do not pull a plate from the middle.
+    </p>
+    <p>
+      Because of this rule, the item that goes in last comes out first. People call this
+      <strong>last in, first out</strong>, or <strong>LIFO</strong>. The two actions have short names:
+      <strong>push</strong> puts an item on the top, and <strong>pop</strong> removes the top item
+      and gives it back to you.
+    </p>
+    <p>
+      Undo is a natural fit for a stack. Each change must be reversed in the opposite order.
+      If you typed line A, then line B, then line C, your first undo must remove C, not A.
+      A stack gives you exactly that order.
+    </p>
+    <p class="note">
+      <strong>Snapshot, not a patch.</strong> This app saves the <em>whole</em> text before each change.
+      That is simple and correct: one string in, one string out. A real editor often saves only the
+      changed part, to use less memory. The idea is the same; the item on the stack is smaller.
+    </p>
+    <table class="table">
+      <thead>
+        <tr><th>Action</th><th>Python code</th><th>Cost</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Push a snapshot</td><td><code class="inline">stack.append(text)</code></td><td>O(1)</td></tr>
+        <tr><td>Pop the newest</td><td><code class="inline">stack.pop()</code></td><td>O(1)</td></tr>
+        <tr><td>Look at the top</td><td><code class="inline">stack[-1]</code></td><td>O(1)</td></tr>
+        <tr><td>Count snapshots</td><td><code class="inline">len(stack)</code></td><td>O(1)</td></tr>
+      </tbody>
+    </table>
+    <p class="hint">
+      O(1) means the time does not grow with the number of items. The cheap end of a list is the right
+      end, which is why push and pop use <code class="inline">append</code> and <code class="inline">pop()</code>
+      with no index.
+    </p>
+  </section>
+
+  <section id="code">
+    <h2>The complete code</h2>
+    <p>
+      This is the whole app, in one file. It uses the standard library only, so you can save it,
+      run it and change it without any setup.
+    </p>
+    <pre class="code" data-lang="python"><code>"""MiniEdit: a small text editor with undo, built on a stack.
+
+Run the app:
+
+    python3 stack_history.py
+
+The editor keeps one string for the text and one stack of older strings.
+Before each change it saves the current text on the stack. Undo takes the
+newest saved text back. A stack is a last-in, first-out (LIFO) collection,
+so the newest snapshot comes back first.
+
+Only the standard library is used.
+"""
+
+from __future__ import annotations
+
+MAX_UNDO = 10
+
+
+class UndoStack:
+    """A last-in, first-out collection of saved text snapshots."""
+
+    def __init__(self, limit: int = MAX_UNDO) -&gt; None:
+        """Make an empty stack that holds at most ``limit`` snapshots."""
+        self._items: list[str] = []
+        self.limit = max(1, limit)
+
+    def push(self, snapshot: str) -&gt; None:
+        """Put a snapshot on top of the stack, then drop the oldest one."""
+        self._items.append(snapshot)
+        while len(self._items) &gt; self.limit:
+            self._items.pop(0)
+
+    def pop(self) -&gt; str:
+        """Remove the top snapshot and return it. Raise if the stack is empty."""
+        if not self._items:
+            raise IndexError("the undo stack is empty")
+        return self._items.pop()
+
+    def peek(self) -&gt; str | None:
+        """Read the top snapshot without removing it, or None if empty."""
+        return self._items[-1] if self._items else None
+
+    def __len__(self) -&gt; int:
+        """Let len(stack) return the number of saved snapshots."""
+        return len(self._items)
+
+    def snapshots(self) -&gt; list[str]:
+        """Return a copy of the snapshots, oldest first."""
+        return list(self._items)
+
+
+class MiniEdit:
+    """A text buffer with an undo history."""
+
+    def __init__(self, limit: int = MAX_UNDO) -&gt; None:
+        self.text = ""
+        self.history = UndoStack(limit)
+
+    def add_line(self, line: str) -&gt; None:
+        """Add one line of text to the end of the document."""
+        line = line.strip()
+        if not line:
+            raise ValueError("a line cannot be empty")
+
+        self.history.push(self.text)  # save the old text before the change
+        self.text = f"{self.text}\n{line}" if self.text else line
+
+    def clear(self) -&gt; None:
+        """Delete all text. The old text stays on the stack."""
+        if not self.text:
+            return
+        self.history.push(self.text)
+        self.text = ""
+
+    def undo(self) -&gt; str:
+        """Restore the newest saved text and return it."""
+        self.text = self.history.pop()
+        return self.text
+
+    def line_count(self) -&gt; int:
+        """Count the lines in the current text."""
+        return len(self.text.splitlines()) if self.text else 0
+
+    def describe_history(self) -&gt; str:
+        """Describe the stack as a short line of text, oldest first."""
+        if len(self.history) == 0:
+            return "empty"
+        labels = []
+        for index, snapshot in enumerate(self.history.snapshots(), start=1):
+            count = len(snapshot.splitlines()) if snapshot else 0
+            labels.append(f"{index}:{count}L")
+        return " | ".join(labels)
+
+    def show(self, action: str) -&gt; None:
+        """Print one line of state after an action."""
+        used = f"{len(self.history)}/{self.history.limit}"
+        print(f"\n{action}")
+        print(f"  text  : {self.text!r}")
+        print(f"  stack : {self.describe_history()}  ({used})")
+
+
+def main() -&gt; None:
+    print("MiniEdit - undo with a stack")
+    print("=" * 32)
+
+    editor = MiniEdit(limit=4)
+    editor.show("Start")
+
+    editor.add_line("print('hello')")
+    editor.show("Type: print('hello')")
+
+    editor.add_line("for i in range(3):")
+    editor.show("Type: for i in range(3):")
+
+    editor.add_line("    print(i)")
+    editor.show("Type:     print(i)")
+
+    editor.undo()
+    editor.show("Undo: the third line goes away")
+
+    editor.undo()
+    editor.show("Undo again: only the first line is left")
+
+    editor.clear()
+    editor.show("Clear the document")
+
+    editor.undo()
+    editor.show("Undo the clear")
+
+    print("\nNow fill the stack past its limit of 4 snapshots.")
+    for word in ("one", "two", "three", "four", "five"):
+        editor.add_line(word)
+    editor.show("Type five lines")
+
+    print("\nNow empty the stack one undo at a time.")
+    for step in range(4):
+        editor.undo()
+        print(f"  undo {step + 1} -&gt; {editor.line_count()} line(s) of text")
+
+    try:
+        editor.undo()
+    except IndexError as error:
+        print(f"  undo 5 -&gt; IndexError: {error}")
+
+    print("\nDone. The stack never held more than 4 saved texts.")
+
+
+if __name__ == "__main__":
+    main()</code></pre>
+  </section>
+
+  <section id="walkthrough">
+    <h2>Walkthrough</h2>
+
+    <div class="walk">
+      <h3><span class="n">1</span> Start with one string, and one stack</h3>
+      <p>
+        The document is a single Python string. A string cannot change in place, so a saved copy of it
+        stays the same for ever. That property makes snapshots safe: no later edit can damage an old one.
+      </p>
+      <p>
+        The history is a Python list. We use the end of the list as the top of the stack, because
+        <code class="inline">append</code> and <code class="inline">pop()</code> are cheap there.
+      </p>
+      <pre class="code" data-lang="python"><code>MAX_UNDO = 10
+self._items: list[str] = []
+self.limit = max(1, limit)</code></pre>
+      <p class="note">
+        <code class="inline">max(1, limit)</code> stops a caller from asking for a stack that can hold
+        zero or fewer snapshots. A cap of zero would make undo impossible and would confuse the trim loop.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">2</span> Push: add a job to the top</h3>
+      <p>
+        <code class="inline">push</code> puts one snapshot on the top. It returns nothing, because its
+        only job is to change the stack.
+      </p>
+      <pre class="code" data-lang="python"><code>def push(self, snapshot: str) -&gt; None:
+    self._items.append(snapshot)</code></pre>
+      <p>
+        The test for an empty stack, the cap and the restore all work through these few methods.
+        Small methods keep the class easy to test on its own.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">3</span> Cap the history, so memory stays bounded</h3>
+      <p>
+        Without a cap, a long session would keep every version of the text in memory. The app keeps the
+        newest <code class="inline">limit</code> snapshots and throws the oldest one away.
+      </p>
+      <pre class="code" data-lang="python"><code>while len(self._items) &gt; self.limit:
+    self._items.pop(0)</code></pre>
+      <p>
+        <code class="inline">pop(0)</code> removes the item at the bottom of the stack, which is the
+        oldest snapshot. It also moves every other item one place left, so it costs O(n).
+        With a small cap this cost is tiny. Step 9 shows a way to remove it.
+      </p>
+      <p class="note">
+        <code class="inline">while</code> and not <code class="inline">if</code>: the loop stays correct
+        even if someone sets a smaller limit later on.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">4</span> Pop, with a guard for the empty case</h3>
+      <p>
+        <code class="inline">pop</code> gives back the newest snapshot. When the stack is empty, it
+        raises an error and says why. The app never pretends that undo worked.
+      </p>
+      <pre class="code" data-lang="python"><code>if not self._items:
+    raise IndexError("the undo stack is empty")
+return self._items.pop()</code></pre>
+      <p>
+        A silent <code class="inline">return None</code> would be worse. The editor would replace your
+        text with nothing and you would not know the cause. An error stops the program at the exact line
+        that made the mistake.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">5</span> Peek, len and a copy of the stack</h3>
+      <p>
+        Three small helpers make the class pleasant to use. <code class="inline">peek</code> reads the top
+        without removing it. <code class="inline">__len__</code> turns <code class="inline">len(stack)</code>
+        into a real answer. <code class="inline">snapshots</code> returns a copy of the internal list.
+      </p>
+      <pre class="code" data-lang="python"><code>def peek(self) -&gt; str | None:
+    return self._items[-1] if self._items else None
+
+def __len__(self) -&gt; int:
+    return len(self._items)
+
+def snapshots(self) -&gt; list[str]:
+    return list(self._items)</code></pre>
+      <p class="note">
+        The copy matters. If you hand out <code class="inline">self._items</code> itself, other code can
+        call <code class="inline">clear()</code> on it and break your stack, without a single call to
+        <code class="inline">push</code> or <code class="inline">pop</code>.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">6</span> The buffer object holds text and history</h3>
+      <p>
+        <code class="inline">MiniEdit</code> owns the two things that change together: the current text and
+        the stack of past texts. One object, one place to look.
+      </p>
+      <pre class="code" data-lang="python"><code>def __init__(self, limit: int = MAX_UNDO) -&gt; None:
+    self.text = ""
+    self.history = UndoStack(limit)</code></pre>
+      <p>
+        The default limit comes from the module constant, so you can change the policy in one line at the
+        top of the file. The constructor still accepts a different limit, which the demo run uses.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">7</span> Save first, then change</h3>
+      <p>
+        This is the most important step in the whole project. <code class="inline">add_line</code> pushes
+        the <em>old</em> text before it touches <code class="inline">self.text</code>.
+      </p>
+      <pre class="code" data-lang="python"><code>line = line.strip()
+if not line:
+    raise ValueError("a line cannot be empty")
+
+self.history.push(self.text)  # save the old text before the change
+self.text = f"{self.text}\n{line}" if self.text else line</code></pre>
+      <p>
+        If you swapped the last two lines, you would save the new text instead of the old one. Undo would
+        then do nothing visible, and every later undo would be one step ahead. The order is the behaviour.
+      </p>
+      <p class="note">
+        The empty check comes before the push. A rejected change must not cost you an undo step.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">8</span> Undo restores the newest snapshot</h3>
+      <p>
+        <code class="inline">undo</code> pops the newest snapshot and makes it the current text again.
+        The step is the reverse of <code class="inline">add_line</code>, and it is short on purpose.
+      </p>
+      <pre class="code" data-lang="python"><code>def undo(self) -&gt; str:
+    self.text = self.history.pop()
+    return self.text</code></pre>
+      <p>
+        <code class="inline">clear</code> uses the same pattern: it saves the text, then empties it.
+        It returns early when the document is already empty, so a second clear does not fill the stack
+        with useless snapshots.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">9</span> Print the stack, so you can see the structure</h3>
+      <p>
+        <code class="inline">describe_history</code> turns the stack into a short string such as
+        <code class="inline">1:0L | 2:1L | 3:2L</code>. Each entry shows its place in the stack and the
+        number of lines in that snapshot.
+      </p>
+      <pre class="code" data-lang="python"><code>labels = []
+for index, snapshot in enumerate(self.history.snapshots(), start=1):
+    count = len(snapshot.splitlines()) if snapshot else 0
+    labels.append(f"{index}:{count}L")
+return " | ".join(labels)</code></pre>
+      <p>
+        <code class="inline">show</code> prints the text, the stack and the used capacity, for example
+        <code class="inline">(3/4)</code>. This is not decoration. When a data structure is new to you,
+        printing it after each action is the fastest way to find a wrong order.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">10</span> Drive the app from main</h3>
+      <p>
+        <code class="inline">main</code> runs a fixed script: type three lines, undo twice, clear, undo
+        the clear, then fill the stack past its cap. A fixed script gives the same output on every run,
+        so you can compare your result with the output below.
+      </p>
+      <pre class="code" data-lang="python"><code>editor = MiniEdit(limit=4)
+editor.add_line("print('hello')")
+...
+try:
+    editor.undo()
+except IndexError as error:
+    print(f"  undo 5 -&gt; IndexError: {error}")</code></pre>
+      <p class="note">
+        The <code class="inline">try</code> block is part of the lesson. Four snapshots allow four undos.
+        The fifth call reaches an empty stack, and the program reports it instead of crashing.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">11</span> Read the run, line by line</h3>
+      <p>
+        After the first <code class="inline">add_line</code> the stack holds one snapshot: the empty text.
+        The stack grows to <code class="inline">3/4</code> after three lines, then shrinks with each undo.
+      </p>
+      <p>
+        When you type five more lines into a stack with a cap of four, the oldest state falls off the
+        bottom. That is why four undos stop at two lines: the one-line version was dropped.
+        A cap saves memory, and this is its price.
+      </p>
+    </div>
+  </section>
+
+  <section id="run">
+    <h2>Run it</h2>
+    <p>Save the file as <code class="inline">stack_history.py</code>, then run it from a terminal.</p>
+    <pre class="code" data-lang="bash"><code>python3 stack_history.py</code></pre>
+    <p>This is the real output of the program:</p>
+    <pre class="output"><code>MiniEdit - undo with a stack
+================================
+
+Start
+  text  : ''
+  stack : empty  (0/4)
+
+Type: print('hello')
+  text  : "print('hello')"
+  stack : 1:0L  (1/4)
+
+Type: for i in range(3):
+  text  : "print('hello')\nfor i in range(3):"
+  stack : 1:0L | 2:1L  (2/4)
+
+Type:     print(i)
+  text  : "print('hello')\nfor i in range(3):\nprint(i)"
+  stack : 1:0L | 2:1L | 3:2L  (3/4)
+
+Undo: the third line goes away
+  text  : "print('hello')\nfor i in range(3):"
+  stack : 1:0L | 2:1L  (2/4)
+
+Undo again: only the first line is left
+  text  : "print('hello')"
+  stack : 1:0L  (1/4)
+
+Clear the document
+  text  : ''
+  stack : 1:0L | 2:1L  (2/4)
+
+Undo the clear
+  text  : "print('hello')"
+  stack : 1:0L  (1/4)
+
+Now fill the stack past its limit of 4 snapshots.
+
+Type five lines
+  text  : "print('hello')\none\ntwo\nthree\nfour\nfive"
+  stack : 1:2L | 2:3L | 3:4L | 4:5L  (4/4)
+
+Now empty the stack one undo at a time.
+  undo 1 -&gt; 5 line(s) of text
+  undo 2 -&gt; 4 line(s) of text
+  undo 3 -&gt; 3 line(s) of text
+  undo 4 -&gt; 2 line(s) of text
+  undo 5 -&gt; IndexError: the undo stack is empty
+
+Done. The stack never held more than 4 saved texts.</code></pre>
+    <p class="note">
+      The text is shown with <code class="inline">{self.text!r}</code>, so you see the real string:
+      quotes, and <code class="inline">\n</code> between lines. That makes spaces and line breaks visible.
+    </p>
+  </section>
+
+  <section id="next">
+    <h2>Try these changes</h2>
+    <ol>
+      <li>
+        <strong>Add redo.</strong> Make a second <code class="inline">UndoStack</code> called
+        <code class="inline">redo</code>. On undo, push the old text there. On redo, pop from it.
+        Clear the redo stack after every new change.
+      </li>
+      <li>
+        <strong>Edit the middle.</strong> Add <code class="inline">insert_line(index, line)</code> and
+        <code class="inline">delete_line(index)</code>. Both must push a snapshot before they change the text.
+      </li>
+      <li>
+        <strong>Use a deque for the cap.</strong> Replace the list with
+        <code class="inline">collections.deque(maxlen=limit)</code>. The oldest entry then falls off by
+        itself, and the <code class="inline">while</code> loop can go. Check the printed stack order.
+      </li>
+      <li>
+        <strong>Save less.</strong> Store one tuple per change, such as
+        <code class="inline">("add", index, line)</code>, instead of the whole text. Undo then applies the
+        reverse operation. Compare the memory use of both versions.
+      </li>
+      <li>
+        <strong>Save to disk.</strong> Add <code class="inline">save(path)</code> and
+        <code class="inline">load(path)</code> with plain file reads and writes. Decide what a load should
+        do with the old history.
+      </li>
+    </ol>
+  </section>
+</main>
+
+<div id="foot"></div>
+<script src="../assets/js/site.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var LIMIT = 5;
+  var text = '';
+  var stack = [];
+
+  var input = document.getElementById('line-input');
+  var docStage = document.getElementById('doc-stage');
+  var stackStage = document.getElementById('stack-stage');
+  var logBox = document.getElementById('demo-log');
+
+  function esc(value) {
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function countLines(value) {
+    return value ? value.split('\n').length : 0;
+  }
+
+  function note(html, cls) {
+    var row = document.createElement('div');
+    if (cls) row.className = cls;
+    row.innerHTML = html;
+    logBox.appendChild(row);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  function drawDoc() {
+    docStage.innerHTML = '';
+    if (!text) {
+      var empty = document.createElement('p');
+      empty.className = 'doc-empty';
+      empty.textContent = 'The document is empty. Type a line to start.';
+      docStage.appendChild(empty);
+      return;
+    }
+    text.split('\n').forEach(function (line) {
+      var row = document.createElement('div');
+      row.className = 'doc-line';
+      row.textContent = line;
+      docStage.appendChild(row);
+    });
+  }
+
+  function drawStack() {
+    stackStage.innerHTML = '';
+    if (!stack.length) {
+      var empty = document.createElement('p');
+      empty.className = 'doc-empty';
+      empty.textContent = 'Empty stack';
+      stackStage.appendChild(empty);
+      return;
+    }
+    stack.forEach(function (snapshot, index) {
+      var cell = document.createElement('div');
+      var top = index === stack.length - 1;
+      cell.className = 'cell' + (top ? ' hot' : '');
+      var count = countLines(snapshot);
+      var label = count === 0 ? 'empty text' : count + (count === 1 ? ' line' : ' lines');
+      cell.textContent = (top ? 'top: ' : '') + label;
+      stackStage.appendChild(cell);
+    });
+  }
+
+  function draw() {
+    drawDoc();
+    drawStack();
+  }
+
+  function addLine() {
+    var value = input.value.trim();
+    if (!value) {
+      note('<b>add</b> stopped: the line is empty, so nothing is pushed.', 'no');
+      input.focus();
+      return;
+    }
+
+    stack.push(text);
+    while (stack.length > LIMIT) stack.shift();
+    text = text ? text + '\n' + value : value;
+
+    note('<b>push</b> the old text, then add "' + esc(value) + '". Stack is ' +
+      stack.length + '/' + LIMIT + '.');
+    input.value = '';
+    input.focus();
+    draw();
+  }
+
+  function undo() {
+    if (!stack.length) {
+      note('<b>undo</b> stopped: IndexError, the stack is empty.', 'no');
+      return;
+    }
+    var restored = stack.pop();
+    text = restored;
+    note('<b>pop</b> the top snapshot. The text has ' + countLines(text) +
+      ' line(s) again. Stack is ' + stack.length + '/' + LIMIT + '.');
+    draw();
+  }
+
+  function reset() {
+    text = '';
+    stack = [];
+    logBox.innerHTML = '';
+    note('<b>reset</b>: empty text, empty stack.');
+    draw();
+    input.focus();
+  }
+
+  document.getElementById('add-btn').addEventListener('click', addLine);
+  document.getElementById('undo-btn').addEventListener('click', undo);
+  document.getElementById('reset-btn').addEventListener('click', reset);
+
+  input.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      addLine();
+    }
+  });
+
+  draw();
+  note('Ready. The stack is empty and the document is empty.');
+})();
+</script>
+</body>
+</html>

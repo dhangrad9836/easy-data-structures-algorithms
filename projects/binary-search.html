@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guess my number: binary search — Python Project Lab</title>
+<meta name="description" content="Build a guessing game and a hand-written binary search in Python. Full code, step counting, and a demo that halves the range.">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>
+  /* demo-only styles */
+  .bs-grid {
+    display: grid;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 5px;
+    margin: 12px 0;
+  }
+  .bs-grid span {
+    display: grid;
+    place-items: center;
+    height: 34px;
+    border-radius: 7px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    font: 600 12px/1 var(--mono);
+    color: var(--ink);
+    transition: opacity 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+  }
+  .bs-grid span.dim { opacity: 0.22; }
+  .bs-grid span.mid {
+    border-color: var(--accent-2);
+    background: rgba(255, 212, 59, 0.16);
+    color: var(--accent-2);
+  }
+  .bs-grid span.found {
+    border-color: var(--green);
+    background: rgba(74, 222, 128, 0.18);
+    color: var(--green);
+  }
+  .bs-readout { font: 600 13px/1.6 var(--mono); color: var(--muted); margin: 0 0 6px; }
+  .bs-readout b { color: var(--ink); }
+</style>
+</head>
+<body data-page="binary-search" data-py="binary_search.py">
+<div id="nav"></div>
+
+<main class="page">
+
+  <p class="crumb"><a href="../index.html">Projects</a> / <span>Guess my number</span></p>
+  <h1>Project 6: Find a number by halving the range</h1>
+  <p class="lede">
+    The computer guesses your number and never needs more than seven tries on a range of 100.
+    Then you write the same idea as a function: binary search, which finds a value in a
+    sorted list by looking at the middle and throwing one half away.
+  </p>
+  <div class="meta">
+    <span class="tag lvl-2">Easy</span>
+    <span class="tag">~35 min</span>
+    <span class="tag">Binary search</span>
+    <span class="tag">Python 3</span>
+  </div>
+
+  <section id="demo">
+    <h2>Try it first</h2>
+    <p>
+      This grid holds the numbers 1 to 100, in order. The demo plays the guessing game with
+      the same rule as the Python code: guess the middle, then keep only the half that can
+      still hold the target. Numbers outside the range fade out.
+    </p>
+    <div class="demo">
+      <div class="demo-controls">
+        <label class="hint" for="bs-target">Target</label>
+        <input id="bs-target" type="number" min="1" max="100" step="1" value="73" style="width:92px">
+        <button class="btn small" type="button" id="bs-new">New target</button>
+        <button class="btn small" type="button" id="bs-step">Step</button>
+        <button class="btn small" type="button" id="bs-play">Play</button>
+        <button class="btn small ghost" type="button" id="bs-reset">Reset</button>
+      </div>
+      <p class="bs-readout" id="bs-readout">low <b>1</b> &middot; mid <b>-</b> &middot; high <b>100</b> &middot; steps <b>0</b></p>
+      <div class="bs-grid" id="bs-grid"></div>
+      <p class="hint" id="bs-summary">Target 73. Press Step to make the first guess.</p>
+      <div class="log" id="bs-log"><div>Ready. 100 numbers, 7 guesses at most.</div></div>
+    </div>
+    <p class="hint" style="margin-top:12px">
+      Watch the steps needed. For 100 numbers it never passes 7. For a million numbers the same
+      code needs 20.
+    </p>
+  </section>
+
+  <section id="build">
+    <h2>What you will build</h2>
+    <ul>
+      <li>A solver for guess my number that always wins in seven tries or fewer on 1 to 100.</li>
+      <li><code class="inline">binary_search()</code>, written by hand with <code class="inline">low</code>, <code class="inline">high</code> and <code class="inline">mid</code>, returning an index or -1.</li>
+      <li>A step counter for the search, so you can see the cost and not only the answer.</li>
+      <li><code class="inline">linear_search()</code>, to compare the simple way with the fast way.</li>
+      <li>A table of worst-case steps for list sizes 10, 100, 1000 and 1 000 000.</li>
+      <li>Scripted output, so the program runs on its own without typing anything.</li>
+    </ul>
+  </section>
+
+  <section id="ideas">
+    <h2>The idea, in plain words</h2>
+
+    <h3>The guessing game</h3>
+    <p>
+      Someone picks a secret number from 1 to 100. You guess 50 and hear "too low". Now you know
+      the answer is not 50 and not any number below it. You have removed 50 numbers with one
+      guess. You guess 75 and hear "too high". The range is now 51 to 74: only 24 numbers are
+      left. Each answer cuts the range in half.
+    </p>
+    <p>
+      That is the whole trick. The middle guess is not a lucky guess. It is the guess that
+      removes the most numbers. A range of 100 shrinks to 50, 25, 13, 7, 4, 2 and then 1.
+      Seven halvings reach a single number, so seven guesses always find the secret.
+    </p>
+
+    <h3>From values to indexes</h3>
+    <p>
+      Binary search is the same game, played on the positions of a sorted list. A <strong>sorted</strong>
+      list has its values in order, from small to large. In such a list, one look at a value tells you
+      where the target can be. If the value at the middle is smaller than the target, the target
+      must be to the right. If it is larger, the target must be to the left. You never need to look
+      at the half you ruled out.
+    </p>
+    <p>
+      The two numbers that describe the range are <code class="inline">low</code> and
+      <code class="inline">high</code>. They are <strong>indexes</strong>: positions in the list,
+      not values. The first index is 0 and the last is <code class="inline">len(items) - 1</code>.
+      The middle is their sum divided by two, rounded down:
+      <code class="inline">(low + high) // 2</code>.
+    </p>
+
+    <h3>Three answers, one loop</h3>
+    <p>
+      One step of the loop has three possible answers:
+    </p>
+    <ol class="steps">
+      <li>The middle value equals the target. You found it. Return the index.</li>
+      <li>The middle value is smaller than the target. The target must be to the right, so the new range starts after the middle: <code class="inline">low = mid + 1</code>.</li>
+      <li>The middle value is larger than the target. The target must be to the left, so the new range ends before the middle: <code class="inline">high = mid - 1</code>.</li>
+    </ol>
+    <p>
+      Then the loop repeats with a range of about half the size.
+    </p>
+
+    <h3>When the range becomes empty</h3>
+    <p>
+      The loop runs while <code class="inline">low &lt;= high</code>. If <code class="inline">low</code>
+      moves past <code class="inline">high</code>, the range holds no position at all: there is
+      nothing left to check. That can only happen when the target is not in the list, so the
+      function returns -1. A return value of -1 is a common way to say "not found", because it is
+      not a valid index.
+    </p>
+    <p class="note">
+      The loop condition must be <code class="inline">&lt;=</code>, not <code class="inline">&lt;</code>.
+      With <code class="inline">&lt;</code> the loop stops when one value is left, and that value is
+      never checked. The search then says "not found" for a list that does hold the target. This is
+      the classic off-by-one bug of binary search. Test a target at each end of the list before you
+      trust your version.
+    </p>
+
+    <h3>Why about 20 steps covers a million values</h3>
+    <p>
+      Each step halves the range. After one step you have 500 000 candidates, after two 250 000,
+      and so on. You ask how many times you must halve a number before you reach 1. That number is
+      the base-2 logarithm, written <strong>log<sub>2</sub></strong>. Since 2<sup>20</sup> is
+      1 048 576, twenty halvings cover a million values.
+    </p>
+    <p>
+      So the cost grows very slowly. A list ten times longer needs about three or four more steps,
+      not ten times more work. This is what people mean by <strong>O(log n)</strong>: the time grows
+      with the logarithm of the input size, not with the size.
+    </p>
+    <table class="table">
+      <thead>
+        <tr><th>List size</th><th>Binary search steps</th><th>Linear search steps</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>10</td><td>4</td><td>10</td></tr>
+        <tr><td>100</td><td>7</td><td>100</td></tr>
+        <tr><td>1 000</td><td>10</td><td>1 000</td></tr>
+        <tr><td>1 000 000</td><td>20</td><td>1 000 000</td></tr>
+      </tbody>
+    </table>
+    <p>
+      A <strong>linear search</strong> checks values from left to right until it finds the target.
+      It is simple and correct, and it works on an unsorted list. But on a million values it may
+      look at a million values. Binary search looks at 20.
+    </p>
+
+    <h3>The price: the list must stay sorted</h3>
+    <p>
+      Binary search only works when the values are in order. If you add a value in the wrong place,
+      the rule "the target is to the right" becomes false and the search can miss a value that is
+      there. Keeping a list sorted after each change costs work: sorting a list from scratch is
+      about <code class="inline">n log n</code>, which is more than one search.
+    </p>
+    <p>
+      So binary search is a good choice when the list changes rarely and you search it often: a
+      phone book, a dictionary, a leaderboard that is rebuilt once a day. It is a bad choice for a
+      list that changes on every click.
+    </p>
+  </section>
+
+  <section id="code">
+    <h2>The complete code</h2>
+    <p>
+      This is one file with both parts. It uses only the standard library, needs Python 3.8 or
+      newer, and runs without any input from the keyboard.
+    </p>
+    <pre class="code" data-lang="python"><code>"""Two small apps in one file.
+
+1. Guess my number: a solver plays the guessing game and wins by halving the range.
+2. Binary search: find a value in a sorted list by halving the range, and count steps.
+
+Run it with:
+
+    python3 binary_search.py
+
+Everything here uses the standard library only.
+"""
+
+from typing import List, Tuple
+
+LOWEST = 1
+HIGHEST = 100
+SECRET = 73
+
+# A range of 100 numbers needs 7 guesses at most, because 2 ** 7 = 128.
+MAX_GUESSES = 7
+
+
+def solver_plays(secret: int = SECRET, low: int = LOWEST, high: int = HIGHEST) -&gt; int:
+    """Play guess my number by halving the range.
+
+    The solver keeps two numbers: the smallest value the secret can have (low)
+    and the largest (high). It guesses the middle value and drops the half that
+    cannot hold the secret. It returns the number of guesses.
+    """
+    if not low &lt;= secret &lt;= high:
+        raise ValueError(f"{secret} is outside the range {low}..{high}")
+
+    guesses = 0
+    while low &lt;= high:
+        guesses += 1
+        guess = (low + high) // 2
+        if guess == secret:
+            print(f"  guess {guesses}: {guess:3d}  correct")
+            return guesses
+        if guess &lt; secret:
+            print(f"  guess {guesses}: {guess:3d}  too low, now {guess + 1}..{high}")
+            low = guess + 1
+        else:
+            print(f"  guess {guesses}: {guess:3d}  too high, now {low}..{guess - 1}")
+            high = guess - 1
+
+    raise ValueError("the loop ended without a match")  # must not happen
+
+
+def binary_search(items: List[int], target: int) -&gt; Tuple[int, int]:
+    """Search a sorted list and return (index, steps).
+
+    The index is -1 when the target is not in the list. `steps` counts how many
+    values the function looked at, so you can compare it with a linear search.
+    """
+    low = 0
+    high = len(items) - 1
+    steps = 0
+
+    while low &lt;= high:
+        steps += 1
+        mid = (low + high) // 2
+        value = items[mid]
+
+        if value == target:
+            return mid, steps
+        if value &lt; target:
+            low = mid + 1          # the target is to the right
+        else:
+            high = mid - 1         # the target is to the left
+
+    return -1, steps
+
+
+def linear_search(items: List[int], target: int) -&gt; Tuple[int, int]:
+    """Look at every value from left to right. Return (index, steps)."""
+    for index, value in enumerate(items):
+        if value == target:
+            return index, index + 1
+    return -1, len(items)
+
+
+def worst_case_steps(size: int) -&gt; int:
+    """Return the most steps binary search needs for a list of `size` values.
+
+    Each step halves the list, so the count is about log2(size). A list of 1000
+    values needs 10 steps, because 2 ** 10 = 1024.
+    """
+    if size &lt; 1:
+        raise ValueError("size must be at least 1")
+    steps = 0
+    while 2 ** steps &lt; size:
+        steps += 1
+    return max(steps, 1)
+
+
+def show_search(items: List[int], target: int) -&gt; None:
+    """Search for one target with both algorithms and print the result."""
+    index, steps = binary_search(items, target)
+    found = f"index {index}" if index != -1 else "not found"
+    print(f"binary search for {target:3d}: {found:10s} after {steps} step(s)")
+
+    index, steps = linear_search(items, target)
+    found = f"index {index}" if index != -1 else "not found"
+    print(f"linear search for {target:3d}: {found:10s} after {steps} step(s)")
+
+
+def main() -&gt; None:
+    print("=== Guess my number ===")
+    print(f"The secret is {SECRET}. The range is {LOWEST} to {HIGHEST}.")
+    guesses = solver_plays(SECRET)
+    print(f"Solved in {guesses} guesses. Worst case: {MAX_GUESSES}.")
+    print()
+
+    print("=== Binary search in a sorted list ===")
+    numbers = list(range(10, 101, 10))          # 10, 20, 30, ... 100
+    print(f"The list has {len(numbers)} values: {numbers}")
+    show_search(numbers, 70)
+    show_search(numbers, 75)                    # 75 is not in the list
+    print()
+
+    print("=== How the work grows ===")
+    header = f"{'list size':&gt;10}  {'binary steps':&gt;12}"
+    print(header + f"  {'linear steps':&gt;12}  {'faster by':&gt;10}")
+    for size in (10, 100, 1000, 1_000_000):
+        steps = worst_case_steps(size)
+        print(f"{size:&gt;10}  {steps:&gt;12}  {size:&gt;12}  {size // steps:&gt;9}x")
+
+    print()
+    print("Binary search wins because it throws away half of the list every step.")
+
+
+if __name__ == "__main__":
+    main()
+</code></pre>
+  </section>
+
+  <section id="walkthrough">
+    <h2>Walkthrough</h2>
+    <p>
+      We go through the file in the order the ideas appear. Each step says what the code does and
+      why it is written that way.
+    </p>
+
+    <div class="walk">
+      <h3><span class="n">1</span> The settings at the top</h3>
+      <p>
+        The first lines give names to the numbers the program uses. A name at the top of a file is
+        easy to find and easy to change. If you want a range of 1 to 1000, you change two lines.
+      </p>
+      <pre class="code" data-lang="python"><code>LOWEST = 1
+HIGHEST = 100
+SECRET = 73
+
+# A range of 100 numbers needs 7 guesses at most, because 2 ** 7 = 128.
+MAX_GUESSES = 7</code></pre>
+      <p>
+        Constants are written in capitals by habit. Python does not stop you from changing them,
+        but the capitals tell the next reader that these values are fixed.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">2</span> Check the input before the game starts</h3>
+      <p>
+        The solver cannot find a secret outside its range. The function checks that first and stops
+        with a clear error instead of looping forever.
+      </p>
+      <pre class="code" data-lang="python"><code>    if not low &lt;= secret &lt;= high:
+        raise ValueError(f"{secret} is outside the range {low}..{high}")</code></pre>
+      <p>
+        Python reads <code class="inline">low &lt;= secret &lt;= high</code> as "low is at most
+        secret and secret is at most high". It is one condition, not two.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">3</span> A loop over a range, not over a list</h3>
+      <p>
+        The guessing game has no list. It has two numbers: the smallest possible secret and the
+        largest. The loop keeps going while that range still holds at least one value.
+      </p>
+      <pre class="code" data-lang="python"><code>    guesses = 0
+    while low &lt;= high:
+        guesses += 1
+        guess = (low + high) // 2</code></pre>
+      <p>
+        <code class="inline">//</code> is floor division: it divides and rounds down. With low 1 and
+        high 100 the middle is 50, not 50.5. An integer middle matters, because a guess must be a
+        whole number.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">4</span> Three answers, and half the range goes away</h3>
+      <p>
+        The program compares the guess with the secret. Equal means the game is won. Smaller means
+        the secret is above the guess, so the new low is the guess plus one. Larger means the secret
+        is below the guess, so the new high is the guess minus one.
+      </p>
+      <pre class="code" data-lang="python"><code>        if guess == secret:
+            print(f"  guess {guesses}: {guess:3d}  correct")
+            return guesses
+        if guess &lt; secret:
+            print(f"  guess {guesses}: {guess:3d}  too low, now {guess + 1}..{high}")
+            low = guess + 1
+        else:
+            print(f"  guess {guesses}: {guess:3d}  too high, now {low}..{guess - 1}")
+            high = guess - 1</code></pre>
+      <p>
+        The guess is not part of the new range, so it is dropped with <code class="inline">+ 1</code>
+        and <code class="inline">- 1</code>. If you forget that and set
+        <code class="inline">low = guess</code>, the loop can pick the same guess again and never
+        finish. This is the most common mistake in hand-written binary search.
+      </p>
+      <p class="note">
+        <code class="inline">{guess:3d}</code> pads the number to three characters, so the guesses
+        line up in a column. It changes only the look of the output, not the value.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">5</span> The same idea on a list</h3>
+      <p>
+        Now the range is a range of indexes. The first index is 0 and the last is the length minus
+        one. The variable names stay the same, which makes the link to the guessing game easy to see.
+      </p>
+      <pre class="code" data-lang="python"><code>    low = 0
+    high = len(items) - 1
+    steps = 0</code></pre>
+      <p>
+        <code class="inline">steps</code> starts at zero and counts every value the function looks
+        at. The answer comes with its cost.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">6</span> Look at the middle and choose a side</h3>
+      <p>
+        This is the heart of the function. Read the value at the middle index, then compare.
+      </p>
+      <pre class="code" data-lang="python"><code>        mid = (low + high) // 2
+        value = items[mid]
+
+        if value == target:
+            return mid, steps
+        if value &lt; target:
+            low = mid + 1          # the target is to the right
+        else:
+            high = mid - 1         # the target is to the left</code></pre>
+      <p>
+        The function returns as soon as it finds the target, so it never touches the values after
+        it. On a hit, the work is done early; on a miss, the loop runs until the range is empty.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">7</span> Report a miss with -1</h3>
+      <p>
+        When <code class="inline">low</code> passes <code class="inline">high</code>, the loop ends
+        and the function returns -1. The caller can test the result with a simple comparison.
+      </p>
+      <pre class="code" data-lang="python"><code>    return -1, steps</code></pre>
+      <p class="note warn">
+        Do not return <code class="inline">None</code> here if the caller also compares indexes.
+        Mixing <code class="inline">None</code> and numbers causes a
+        <code class="inline">TypeError</code> at the first comparison. One "not found" value for the
+        whole program is easier to remember.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">8</span> The slow search, for comparison</h3>
+      <p>
+        A linear search walks the list from the first value to the last and stops at the match. It
+        needs no order and no indexes, only a loop. We keep it so the demo can show both costs on
+        the same target.
+      </p>
+      <pre class="code" data-lang="python"><code>    for index, value in enumerate(items):
+        if value == target:
+            return index, index + 1
+    return -1, len(items)</code></pre>
+      <p>
+        The step count is <code class="inline">index + 1</code> on a hit, because the loop looked at
+        that many values. On a miss it is the whole list.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">9</span> Predict the cost before you search</h3>
+      <p>
+        <code class="inline">worst_case_steps()</code> answers a question about size, not about a
+        list: how many halvings does a list of this size need? It doubles a counter until the power
+        of two reaches the size.
+      </p>
+      <pre class="code" data-lang="python"><code>    steps = 0
+    while 2 ** steps &lt; size:
+        steps += 1
+    return max(steps, 1)</code></pre>
+      <p>
+        For 10 values, 2<sup>4</sup> is 16, so the answer is 4. The <code class="inline">max</code>
+        keeps the answer at least 1 for a list of one value. A one-value list still takes one look.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">10</span> One function that prints one result</h3>
+      <p>
+        <code class="inline">show_search()</code> runs both algorithms on the same target and prints
+        the index and the steps. Keeping the printing in one place stops the
+        <code class="inline">main()</code> function from turning into a wall of repeated code.
+      </p>
+      <pre class="code" data-lang="python"><code>    index, steps = binary_search(items, target)
+    found = f"index {index}" if index != -1 else "not found"
+    print(f"binary search for {target:3d}: {found:10s} after {steps} step(s)")</code></pre>
+      <p>
+        <code class="inline">{found:10s}</code> pads the text to ten characters, so the two result
+        lines line up.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">11</span> The main function and the guard</h3>
+      <p>
+        <code class="inline">main()</code> runs the three parts in order: the guessing game, the two
+        searches, then the size table. The last two lines make sure the program only runs when you
+        start the file.
+      </p>
+      <pre class="code" data-lang="python"><code>if __name__ == "__main__":
+    main()</code></pre>
+      <p>
+        The guard matters when another file imports your function. An import runs the file, and
+        without the guard it would also print the whole demo. With the guard, the import gets the
+        function and nothing else.
+      </p>
+    </div>
+  </section>
+
+  <section id="run">
+    <h2>Run it</h2>
+    <p>Save the file, open a terminal in the same folder, and run it:</p>
+    <pre class="code" data-lang="bash"><code>python3 binary_search.py</code></pre>
+    <p>This is the real output of the file above:</p>
+    <pre class="output"><code>=== Guess my number ===
+The secret is 73. The range is 1 to 100.
+  guess 1:  50  too low, now 51..100
+  guess 2:  75  too high, now 51..74
+  guess 3:  62  too low, now 63..74
+  guess 4:  68  too low, now 69..74
+  guess 5:  71  too low, now 72..74
+  guess 6:  73  correct
+Solved in 6 guesses. Worst case: 7.
+
+=== Binary search in a sorted list ===
+The list has 10 values: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+binary search for  70: index 6    after 4 step(s)
+linear search for  70: index 6    after 7 step(s)
+binary search for  75: not found  after 4 step(s)
+linear search for  75: not found  after 10 step(s)
+
+=== How the work grows ===
+ list size  binary steps  linear steps   faster by
+        10             4            10          2x
+       100             7           100         14x
+      1000            10          1000        100x
+   1000000            20       1000000      50000x
+
+Binary search wins because it throws away half of the list every step.</code></pre>
+    <p>
+      Read the last table slowly. The list grows by a factor of 100 000 from the first row to the
+      last, and the binary search needs five more steps. The linear search needs 99 990 more.
+    </p>
+    <p class="note">
+      The search for 75 takes four steps and reports "not found". That is a success too: the
+      function proves that 75 cannot be in the list, and it does it without looking at every value.
+    </p>
+  </section>
+
+  <section id="next">
+    <h2>Try these changes</h2>
+    <ol>
+      <li>Change <code class="inline">SECRET</code> to 1, 2, 99 and 100. Each one is a worst case for the guessing game in a different way. Check that no run needs more than seven guesses.</li>
+      <li>Replace <code class="inline">&lt;=</code> with <code class="inline">&lt;</code> in the loop of <code class="inline">binary_search()</code>. Search for 10 and for 100 and read the result. This shows the off-by-one bug in action.</li>
+      <li>Add a function that finds the first index of a repeated value. Sort a list with duplicate values, then change the equal case to keep searching left instead of returning at once.</li>
+      <li>Let the player type guesses with <code class="inline">input()</code>. Keep a count and stop after seven guesses, then print the secret.</li>
+      <li>Add a <code class="inline">main</code> option that makes a random secret with <code class="inline">random.randint(LOWEST, HIGHEST)</code> and plays ten games. Print the largest number of guesses used.</li>
+      <li>Compare against the standard library: <code class="inline">import bisect</code> and use <code class="inline">bisect.bisect_left(items, target)</code>. Check that your function and <code class="inline">bisect</code> agree on every value from 1 to 110.</li>
+    </ol>
+  </section>
+
+</main>
+
+<div id="foot"></div>
+<script src="../assets/js/site.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var LOW = 1;
+  var HIGH = 100;
+
+  var grid = document.getElementById('bs-grid');
+  var readout = document.getElementById('bs-readout');
+  var summary = document.getElementById('bs-summary');
+  var logBox = document.getElementById('bs-log');
+  var targetInput = document.getElementById('bs-target');
+  var stepBtn = document.getElementById('bs-step');
+  var playBtn = document.getElementById('bs-play');
+  var newBtn = document.getElementById('bs-new');
+  var resetBtn = document.getElementById('bs-reset');
+
+  if (!grid || !readout) return;
+
+  var lab = window.Lab || {};
+  var esc = lab.esc || function (s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  };
+
+  var state = { low: LOW, high: HIGH, mid: null, steps: 0, target: 73, found: false };
+  var timer = null;
+
+  function log(message, cls) {
+    var line = document.createElement('div');
+    line.innerHTML = message;
+    if (cls) line.className = cls;
+    logBox.appendChild(line);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  function clearLog() {
+    logBox.innerHTML = '';
+  }
+
+  function readTarget() {
+    var value = parseInt(targetInput.value, 10);
+    if (!isFinite(value) || value < LOW || value > HIGH) {
+      value = 73;
+      targetInput.value = String(value);
+    }
+    return value;
+  }
+
+  function buildGrid() {
+    grid.innerHTML = '';
+    for (var n = LOW; n <= HIGH; n += 1) {
+      var box = document.createElement('span');
+      box.textContent = String(n);
+      box.id = 'bs-n-' + n;
+      grid.appendChild(box);
+    }
+  }
+
+  function paint() {
+    for (var n = LOW; n <= HIGH; n += 1) {
+      var box = document.getElementById('bs-n-' + n);
+      if (!box) continue;
+      box.className = '';
+      if (state.found && n === state.target) {
+        box.className = 'found';
+      } else if (state.mid === n) {
+        box.className = 'mid';
+      } else if (n < state.low || n > state.high) {
+        box.className = 'dim';
+      }
+    }
+    readout.innerHTML =
+      'low <b>' + state.low + '</b> &middot; mid <b>' +
+      (state.mid === null ? '-' : state.mid) + '</b> &middot; high <b>' +
+      state.high + '</b> &middot; steps <b>' + state.steps + '</b>';
+  }
+
+  function stopPlay() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+    playBtn.textContent = 'Play';
+  }
+
+  function reset() {
+    stopPlay();
+    state.low = LOW;
+    state.high = HIGH;
+    state.mid = null;
+    state.steps = 0;
+    state.target = readTarget();
+    state.found = false;
+    clearLog();
+    log('Target ' + esc(state.target) + '. Range 1 to 100. At most 7 steps.');
+    summary.textContent = 'Target ' + state.target + '. Press Step to make the first guess.';
+    stepBtn.disabled = false;
+    paint();
+  }
+
+  function step() {
+    if (state.found) return false;
+    if (state.low > state.high) {
+      summary.textContent = 'The range is empty. ' + state.target + ' is not in the list.';
+      return false;
+    }
+
+    var mid = Math.floor((state.low + state.high) / 2);
+    state.mid = mid;
+    state.steps += 1;
+
+    if (mid === state.target) {
+      state.found = true;
+      log('step ' + state.steps + ': mid = <b>' + mid + '</b>. <span class="ok">Found it.</span>');
+      summary.textContent = 'Found ' + state.target + ' after ' + state.steps + ' step(s).';
+      stepBtn.disabled = true;
+      stopPlay();
+    } else if (mid < state.target) {
+      log('step ' + state.steps + ': mid = ' + mid + ' &lt; ' + state.target +
+        '. Drop ' + state.low + '..' + mid + '.');
+      state.low = mid + 1;
+      summary.textContent = 'Too low. Next range is ' + state.low + ' to ' + state.high + '.';
+    } else {
+      log('step ' + state.steps + ': mid = ' + mid + ' &gt; ' + state.target +
+        '. Drop ' + mid + '..' + state.high + '.');
+      state.high = mid - 1;
+      summary.textContent = 'Too high. Next range is ' + state.low + ' to ' + state.high + '.';
+    }
+
+    paint();
+
+    if (state.low > state.high) {
+      log('Range is empty. <span class="no">' + esc(state.target) + ' is not in the list.</span>');
+      summary.textContent = 'Not found. The range is empty after ' + state.steps + ' step(s).';
+      stepBtn.disabled = true;
+      stopPlay();
+      return false;
+    }
+    return true;
+  }
+
+  stepBtn.addEventListener('click', function () {
+    step();
+  });
+
+  playBtn.addEventListener('click', function () {
+    if (timer) {
+      stopPlay();
+      return;
+    }
+    if (state.found || state.low > state.high) reset();
+    playBtn.textContent = 'Pause';
+    timer = setInterval(function () {
+      if (!step()) stopPlay();
+    }, 650);
+  });
+
+  newBtn.addEventListener('click', function () {
+    targetInput.value = String(LOW + Math.floor(Math.random() * (HIGH - LOW + 1)));
+    reset();
+  });
+
+  resetBtn.addEventListener('click', reset);
+
+  targetInput.addEventListener('change', reset);
+
+  buildGrid();
+  reset();
+})();
+</script>
+</body>
+</html>

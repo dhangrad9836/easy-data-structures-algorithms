@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Word counter with a hash map - Python Project Lab</title>
+<meta name="description" content="Count the words in any text with a Python dict, then rank the top words. Full code, a browser demo and a step-by-step walkthrough.">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>
+  .bar { width: 44px; }
+  .bar span { font-size: 10.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  #text { margin-bottom: 4px; }
+  .stat-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+  .stat { flex: 1 1 120px; border: 1px solid var(--line-soft); border-radius: 10px; padding: 10px 12px; background: #0a1120; }
+  .stat b { display: block; font: 700 20px/1.2 var(--mono); color: var(--ink); }
+  .stat small { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .stat.word b { font-size: 15px; color: var(--accent-2); word-break: break-all; }
+</style>
+</head>
+<body data-page="hash-map" data-py="word_counter.py">
+<div id="nav"></div>
+
+<main class="page">
+  <p class="crumb"><a href="../index.html">Projects</a> / <span>Word counter</span></p>
+  <h1>Project 4: Count words with a hash map</h1>
+  <p class="lede">
+    You type or paste a text. The app counts every word, then shows the total, the words that
+    appear once, and the most common words in order. The data structure behind it is a hash map:
+    the Python <code class="inline">dict</code>.
+  </p>
+  <div class="meta">
+    <span class="tag lvl-2">Easy</span>
+    <span class="tag">~40 min</span>
+    <span class="tag">Hash map</span>
+    <span class="tag">Python 3</span>
+  </div>
+
+  <section id="demo" style="margin-top:36px">
+    <h2>Try it</h2>
+    <p>
+      This demo does what the Python file does: it lowers the text, turns punctuation into spaces,
+      splits on spaces, and counts each word in a hash map. Edit the text and the numbers follow.
+    </p>
+    <div class="demo">
+      <div class="demo-controls">
+        <button id="btn-count" class="btn small" type="button">Count words</button>
+        <button id="btn-sample" class="btn ghost small" type="button">Load sample</button>
+        <button id="btn-clear" class="btn ghost small" type="button">Clear</button>
+      </div>
+      <textarea id="text" rows="6" spellcheck="false" aria-label="Text to count"></textarea>
+      <div class="stat-row">
+        <div class="stat"><b id="s-total">0</b><small>Total words</small></div>
+        <div class="stat"><b id="s-unique">0</b><small>Unique words</small></div>
+        <div class="stat"><b id="s-once">0</b><small>Used once</small></div>
+        <div class="stat word"><b id="s-longest">-</b><small>Longest word</small></div>
+      </div>
+      <div class="stage" style="margin-top:12px; justify-content:center">
+        <div class="sort-view" id="chart"></div>
+      </div>
+      <p class="hint" id="status">Type some text to count.</p>
+      <div class="log" id="log" aria-live="polite"></div>
+    </div>
+    <p class="note" style="margin-top:14px">
+      The bars show the eight most common words. The height of a bar is the count. Point at a bar
+      to see the exact number. The log shows the words after cleaning, so you can see the
+      punctuation rule at work.
+    </p>
+  </section>
+
+  <section id="build">
+    <h2>What you will build</h2>
+    <ul>
+      <li>A counter that reads the built-in sample text, or a file you name on the command line.</li>
+      <li>A cleaning step, so <code class="inline">Map.</code> and <code class="inline">map</code> count as the same word.</li>
+      <li>A hash map that holds one key per word and one count per key.</li>
+      <li>A ranking of the top five words, with a tie rule that keeps the output stable.</li>
+      <li>A report with totals, the words used once, and the longest word.</li>
+      <li>A test that compares your count with <code class="inline">collections.Counter</code>.</li>
+    </ul>
+    <p class="hint">One file, about 120 lines, standard library only.</p>
+  </section>
+
+  <section id="ideas">
+    <h2>The idea, in plain words</h2>
+    <p>
+      A <strong>hash map</strong> is a table of key and value pairs. A key is the name you look
+      up. A value is what you store under that name. A paper dictionary works the same way: you
+      look up the word, and you read its meaning. You do not read every page.
+    </p>
+    <p>
+      Python spells the hash map <code class="inline">dict</code>. In this app the key is a word
+      and the value is how often that word appears. Three lines do all the work:
+    </p>
+    <pre class="code" data-lang="python"><code>counts = {}
+counts["map"] = 1          # store a value under a key
+counts["map"] = counts["map"] + 1   # read it, add one, store it again</code></pre>
+    <p>
+      Why is a lookup fast? Python runs a <strong>hash function</strong> on the key. That function
+      turns the word into a number. The number picks one slot in an internal array. Python looks
+      only in that slot. So it does not matter if the dict holds ten keys or ten thousand keys:
+      Python still goes straight to one slot. People write this cost as <b>O(1)</b>, which means
+      "about one step, whatever the size".
+    </p>
+    <p>
+      Two warnings. First, O(1) is an average. Two different keys can land in the same slot, and
+      Python must then check more slots. In real text that is rare, and Python grows the table
+      before it gets crowded. Second, keys must be of a type Python can hash, and that type must
+      not change. Strings, numbers and tuples are fine. A list is not.
+    </p>
+    <p>
+      Compare this with a plain list of pairs. To find the count for <code class="inline">"the"</code>
+      you compare from the start of the list until you find it. If the list has n words, one lookup
+      can cost n comparisons. Counting m words then costs about m × n steps. With a dict, counting
+      costs about m steps. The dict wins as soon as the text gets long.
+    </p>
+    <table class="table">
+      <thead>
+        <tr><th>Task</th><th>Code</th><th>Average cost</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Add a key, or raise its count</td><td><code class="inline">counts[w] = counts.get(w, 0) + 1</code></td><td>O(1)</td></tr>
+        <tr><td>Read a value</td><td><code class="inline">counts[w]</code></td><td>O(1)</td></tr>
+        <tr><td>Test for a key</td><td><code class="inline">w in counts</code></td><td>O(1)</td></tr>
+        <tr><td>Number of keys</td><td><code class="inline">len(counts)</code></td><td>O(1)</td></tr>
+        <tr><td>Visit every pair</td><td><code class="inline">counts.items()</code></td><td>O(n)</td></tr>
+        <tr><td>Sort the pairs by count</td><td><code class="inline">sorted(...)</code></td><td>O(n log n)</td></tr>
+      </tbody>
+    </table>
+    <p class="hint">n is the number of unique words in the text. m is the total number of words.</p>
+  </section>
+
+  <section id="code">
+    <h2>The complete code</h2>
+    <p>Save this as <code class="inline">word_counter.py</code> and run it. The walkthrough below explains each part.</p>
+    <pre class="code" data-lang="python"><code>"""Word counter: count the words in a text with a hash map (a Python dict).
+
+Project 4 of Python Project Lab. Standard library only, Python 3.8 or newer.
+
+Run the built-in sample:
+
+    python3 word_counter.py
+
+Count a file of your own:
+
+    python3 word_counter.py notes.txt
+"""
+
+from __future__ import annotations
+
+import string
+import sys
+from collections import Counter
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+SAMPLE = (
+    "A hash map stores pairs of keys and values. You give it a key, and it "
+    "returns the value for that key in about one step. The word counter uses "
+    "a hash map to count how often each word appears in a text. Each word is "
+    "a key. The number of times the word appears is the value. When the text "
+    "is long, a hash map keeps the count fast: one lookup per word, not one "
+    "scan of the whole table per word. A list of pairs would work, but each "
+    "lookup would walk the list from the start. The hash map jumps straight "
+    "to the pair it needs."
+)
+
+LIMIT = 5
+
+
+def clean_words(text: str) -&gt; List[str]:
+    """Lower case the text, turn punctuation into spaces, then split."""
+    lowered = text.lower()
+    table = str.maketrans({char: " " for char in string.punctuation})
+    cleaned = lowered.translate(table)
+    return cleaned.split()
+
+
+def count_words(words: List[str]) -&gt; Dict[str, int]:
+    """Count each word. This dict is the hash map of the project."""
+    counts: Dict[str, int] = {}
+    for word in words:
+        counts[word] = counts.get(word, 0) + 1
+    return counts
+
+
+def top_words(counts: Dict[str, int], limit: int = LIMIT) -&gt; List[Tuple[str, int]]:
+    """Return the most common words. Ties are sorted by the word itself."""
+    return sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))[:limit]
+
+
+def single_words(counts: Dict[str, int]) -&gt; List[str]:
+    """Return the words that appear exactly once, in alphabetical order."""
+    return sorted(word for word, count in counts.items() if count == 1)
+
+
+def longest_word(words: List[str]) -&gt; str:
+    """Return the longest word. On a tie, the first one found wins."""
+    return max(words, key=len, default="")
+
+
+def agrees_with_counter(words: List[str], counts: Dict[str, int]) -&gt; bool:
+    """Check our own count against collections.Counter, as a test."""
+    return Counter(words) == counts
+
+
+def share(count: int, total: int) -&gt; str:
+    """Return the share of the text as a small percentage string."""
+    if total == 0:
+        return "0.0%"
+    return f"{100 * count / total:.1f}%"
+
+
+def report(text: str, limit: int = LIMIT) -&gt; List[str]:
+    """Build the lines of the report for one text."""
+    words = clean_words(text)
+    counts = count_words(words)
+
+    lines = [
+        "Words in the text:   " + str(len(words)),
+        "Unique words:        " + str(len(counts)),
+        "Words used once:     " + str(len(single_words(counts))),
+        "Longest word:        " + longest_word(words),
+        "",
+        "Top " + str(limit) + " words:",
+    ]
+    for rank, (word, count) in enumerate(top_words(counts, limit), start=1):
+        row = f"  {rank}. {word:&lt;10} {count:&gt;3}  ({share(count, len(words))})"
+        lines.append(row)
+
+    once = single_words(counts)
+    if once:
+        shown = ", ".join(once[:8])
+        more = len(once) - 8
+        lines.append("")
+        lines.append("Used once: " + shown + (f" (+{more} more)" if more &gt; 0 else ""))
+
+    lines.append("")
+    lines.append("Counter agrees: " + str(agrees_with_counter(words, counts)))
+    return lines
+
+
+def main(argv: List[str]) -&gt; int:
+    """Read the text, print the report, and return an exit code."""
+    if len(argv) &gt; 1:
+        path = Path(argv[1])
+        if not path.is_file():
+            print(f"File not found: {path}")
+            return 1
+        text = path.read_text(encoding="utf-8")
+        print(f"File: {path}")
+    else:
+        text = SAMPLE
+        print("Sample text:")
+
+    print(text.strip())
+    print("-" * 58)
+    for line in report(text):
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))</code></pre>
+  </section>
+
+  <section id="walkthrough">
+    <h2>Walkthrough</h2>
+
+    <div class="walk">
+      <h3><span class="n">1</span> Keep the text in one place</h3>
+      <p>
+        The program needs something to count, even when you give it no file. <code class="inline">SAMPLE</code>
+        holds one paragraph about hash maps, and <code class="inline">LIMIT</code> holds how many
+        top words to show. Two constants at the top of the file make the program easy to try and
+        easy to change.
+      </p>
+      <pre class="code" data-lang="python"><code>SAMPLE = (
+    "A hash map stores pairs of keys and values. You give it a key, and it "
+    "returns the value for that key in about one step. ..."
+)
+
+LIMIT = 5</code></pre>
+      <p class="note">
+        Python joins the pieces in the brackets into one long string. That keeps the source code
+        narrow. The string itself has no line breaks.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">2</span> Clean the text before you count</h3>
+      <p>
+        A reader sees <code class="inline">Map.</code> and <code class="inline">map</code> as the
+        same word. A computer does not. Both the capital letter and the full stop make the strings
+        different. So the program does two things: it lowers every letter, then it replaces every
+        punctuation mark with a space.
+      </p>
+      <pre class="code" data-lang="python"><code>lowered = text.lower()
+table = str.maketrans({char: " " for char in string.punctuation})
+cleaned = lowered.translate(table)
+return cleaned.split()</code></pre>
+      <p>
+        <code class="inline">string.punctuation</code> is one string that holds the 32 common marks:
+        <code class="inline">!"#$%&amp;'()*+,-./:;&lt;=&gt;?@[\]^_`{|}~</code>. The set comprehension
+        pairs each mark with a space, and <code class="inline">str.maketrans</code> turns that into
+        a translation table. <code class="inline">translate</code> then swaps all marks in one pass
+        over the string.
+      </p>
+      <p>
+        <code class="inline">split()</code> with no argument is special: it splits on any run of
+        white space and throws away empty strings. So ten spaces still give one split.
+      </p>
+      <p class="note warn">
+        Cleaning changes the count. <code class="inline">don't</code> becomes
+        <code class="inline">don t</code>, which is two words. That is a choice, not a law. Step 5
+        of the next section shows a different rule.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">3</span> Count with a dict</h3>
+      <p>
+        This is the heart of the app. The program walks the list of words once. For each word it
+        reads the current count, adds one, and stores the result.
+      </p>
+      <pre class="code" data-lang="python"><code>counts: Dict[str, int] = {}
+for word in words:
+    counts[word] = counts.get(word, 0) + 1
+return counts</code></pre>
+      <p>
+        The first time a word appears, the key is not in the dict. A plain
+        <code class="inline">counts[word]</code> would raise <code class="inline">KeyError</code>.
+        <code class="inline">counts.get(word, 0)</code> returns the stored value, or <code class="inline">0</code>
+        when the key is missing. So a new word starts at 0, becomes 1, and goes into the dict.
+      </p>
+      <p>
+        The loop runs m times, where m is the number of words. Each pass does a fixed number of
+        hash lookups, so the whole count costs about m steps. That is why the program stays fast
+        on a long text.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">4</span> See the structure hold the data</h3>
+      <p>
+        After the loop, the dict holds one key per unique word. On the sample paragraph it holds
+        56 keys, made from 109 words. Print the dict and you get the whole table back:
+      </p>
+      <pre class="output"><code>{'a': 7, 'hash': 4, 'map': 4, 'stores': 1, 'pairs': 1, ...}
+the -> 12
+word -> 6
+unique -> 0   # no such key: the word is not in this text</code></pre>
+      <p>
+        The dict also remembers the order in which keys arrived, in Python 3.7 and later. That
+        order is not the same as the order by count. The next step fixes that.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">5</span> Rank the words</h3>
+      <p>
+        A ranking needs a sort. <code class="inline">counts.items()</code> gives the (word, count)
+        pairs. <code class="inline">sorted</code> needs one number or one tuple to compare, and
+        the <code class="inline">key</code> function builds it.
+      </p>
+      <pre class="code" data-lang="python"><code>return sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))[:limit]</code></pre>
+      <p>
+        The key function returns a tuple: first the negative count, then the word. Python compares
+        tuples from left to right. A bigger count becomes a smaller negative number, so it comes
+        first. When two counts are equal, the word decides the order, and it is alphabetical.
+        Without the second part, the order of equal counts would depend on insertion order.
+      </p>
+      <p>
+        <code class="inline">[:limit]</code> takes the first five pairs. The sort itself costs
+        O(n log n) for n unique words. That is the slowest step in the program, and it is still
+        cheap for a book-sized text.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">6</span> Find the words used once</h3>
+      <p>
+        A generator expression with a filter does this in one line. It walks the pairs, keeps the
+        ones with a count of 1, and passes the words to <code class="inline">sorted</code>.
+      </p>
+      <pre class="code" data-lang="python"><code>return sorted(word for word, count in counts.items() if count == 1)</code></pre>
+      <p>
+        This is a second full walk of the dict, so it costs O(n). The report builder calls it once
+        and keeps the result in <code class="inline">once</code>. Call it once, not once per line
+        of output.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">7</span> Find the longest word</h3>
+      <pre class="code" data-lang="python"><code>return max(words, key=len, default="")</code></pre>
+      <p>
+        <code class="inline">max</code> usually compares values. With <code class="inline">key=len</code>
+        it compares lengths instead, and returns the word. On a tie the first longest word wins,
+        because <code class="inline">max</code> keeps the first of equal items.
+      </p>
+      <p>
+        <code class="inline">default=""</code> answers the empty case. An empty list would
+        otherwise raise <code class="inline">ValueError</code>. Try it: clear the demo text and
+        watch the numbers drop to zero.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">8</span> Turn counts into a percentage</h3>
+      <pre class="code" data-lang="python"><code>def share(count: int, total: int) -&gt; str:
+    if total == 0:
+        return "0.0%"
+    return f"{100 * count / total:.1f}%"</code></pre>
+      <p>
+        Division by zero would stop the program, so the guard comes first. The f-string formats
+        the number with one digit after the point: <code class="inline">11.0%</code>.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">9</span> Build the report</h3>
+      <p>
+        <code class="inline">report()</code> is a pure function: same text in, same lines out, and
+        no printing. That makes it easy to test. It builds a list of strings, and the rank number
+        comes from <code class="inline">enumerate(..., start=1)</code>.
+      </p>
+      <pre class="code" data-lang="python"><code>for rank, (word, count) in enumerate(top_words(counts, limit), start=1):
+    row = f"  {rank}. {word:&lt;10} {count:&gt;3}  ({share(count, len(words))})"
+    lines.append(row)</code></pre>
+      <p>
+        <code class="inline">{word:&lt;10}</code> pads the word to ten characters on the right, so
+        the counts line up in a column. <code class="inline">{count:&gt;3}</code> pads the number
+        to three characters on the left, so 7 and 12 sit under each other.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">10</span> Read a file, and return an exit code</h3>
+      <p>
+        The program takes an optional file path. <code class="inline">sys.argv</code> holds the
+        words you typed after <code class="inline">python3</code>, starting with the file name of
+        the program itself. So the first real argument is at index 1.
+      </p>
+      <pre class="code" data-lang="python"><code>if len(argv) &gt; 1:
+    path = Path(argv[1])
+    if not path.is_file():
+        print(f"File not found: {path}")
+        return 1
+    text = path.read_text(encoding="utf-8")</code></pre>
+      <p>
+        <code class="inline">path.is_file()</code> checks before the read, so the message is short
+        and clear. <code class="inline">encoding="utf-8"</code> matters: text files hold accents
+        and other characters, and a wrong encoding gives broken words.
+      </p>
+      <p>
+        <code class="inline">main</code> returns 0 when all is well and 1 when the file is missing.
+        <code class="inline">sys.exit(main(sys.argv))</code> passes that number to the shell, so
+        other scripts can see whether the run worked. This is a habit worth keeping.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">11</span> Check your count with Counter</h3>
+      <pre class="code" data-lang="python"><code>return Counter(words) == counts</code></pre>
+      <p>
+        <code class="inline">collections.Counter</code> is a dict that counts items for you.
+        <code class="inline">Counter(words)</code> gives the same table as your loop, and two dicts
+        compare equal when their keys and values match.
+      </p>
+      <p>
+        The check is a cheap safety net. The report prints <code class="inline">Counter agrees: True</code>.
+        If you break the counting loop later, this line tells you at once. In a bigger program you
+        would write it as a real test, for example with <code class="inline">unittest</code>.
+      </p>
+      <p class="note">
+        <b>Where the time goes:</b> counting is O(m) for m words. Ranking is O(n log n) for n unique
+        words. Reading a file adds O(file size). None of these steps grows with the square of the
+        text size, which is why the tool stays quick.
+      </p>
+    </div>
+  </section>
+
+  <section id="run">
+    <h2>Run it</h2>
+    <p>Run the file with no arguments to use the built-in sample. Run it with a path to count your own file.</p>
+    <pre class="code" data-lang="bash"><code>python3 word_counter.py
+python3 word_counter.py notes.txt</code></pre>
+    <p>Real output of the first command:</p>
+    <pre class="output"><code>Sample text:
+A hash map stores pairs of keys and values. You give it a key, and it returns the value for that key in about one step. The word counter uses a hash map to count how often each word appears in a text. Each word is a key. The number of times the word appears is the value. When the text is long, a hash map keeps the count fast: one lookup per word, not one scan of the whole table per word. A list of pairs would work, but each lookup would walk the list from the start. The hash map jumps straight to the pair it needs.
+----------------------------------------------------------
+Words in the text:   109
+Unique words:        56
+Words used once:     33
+Longest word:        straight
+
+Top 5 words:
+  1. the         12  (11.0%)
+  2. a            7  (6.4%)
+  3. word         6  (5.5%)
+  4. hash         4  (3.7%)
+  5. map          4  (3.7%)
+
+Used once: about, but, counter, fast, for, from, give, how (+25 more)
+
+Counter agrees: True</code></pre>
+    <p class="hint">
+      "the" is 12 of 109 words, about 11.0%. "hash" and "map" tie at 4, so the alphabetical rule
+      puts "hash" first. If you run the second command with a missing file, the program prints
+      <code class="inline">File not found: notes.txt</code> and exits with code 1.
+    </p>
+  </section>
+
+  <section id="next">
+    <h2>Try these changes</h2>
+    <ol>
+      <li>Set <code class="inline">LIMIT = 10</code> and print the whole ranking. Watch the tie rule at work.</li>
+      <li>Add a stop-word set: <code class="inline">STOP = {"the", "a", "and", "of", "to", "it"}</code>, and skip those words in the count. Does the ranking become more useful?</li>
+      <li>Change the cleaning rule to keep apostrophes, so <code class="inline">don't</code> stays one word. Then decide what to do with leading and trailing quotes.</li>
+      <li>Count pairs of words instead of single words. The key becomes <code class="inline">"hash map"</code>, and you need the previous word in the loop.</li>
+      <li>Add a text bar to each row: <code class="inline">"#" * count</code>. Keep the column width stable with a format string.</li>
+      <li>Time both methods on a large file with <code class="inline">time.perf_counter()</code>: your dict against a list of pairs searched by hand. Report the difference.</li>
+    </ol>
+  </section>
+
+</main>
+
+<div id="foot"></div>
+<script src="../assets/js/site.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var SAMPLE =
+    'A hash map stores pairs of keys and values. You give it a key, and it ' +
+    'returns the value for that key in about one step. The word counter uses ' +
+    'a hash map to count how often each word appears in a text. Each word is ' +
+    'a key. The number of times the word appears is the value. When the text ' +
+    'is long, a hash map keeps the count fast: one lookup per word, not one ' +
+    'scan of the whole table per word. A list of pairs would work, but each ' +
+    'lookup would walk the list from the start. The hash map jumps straight ' +
+    'to the pair it needs.';
+
+  var text = document.getElementById('text');
+  var chart = document.getElementById('chart');
+  var status = document.getElementById('status');
+  var log = document.getElementById('log');
+  var out = {
+    total: document.getElementById('s-total'),
+    unique: document.getElementById('s-unique'),
+    once: document.getElementById('s-once'),
+    longest: document.getElementById('s-longest')
+  };
+
+  // Same rule as clean_words(): lower case, punctuation to spaces, split.
+  function cleanWords(s) {
+    return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  }
+
+  function countWords(words) {
+    var counts = new Map();
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i];
+      counts.set(w, (counts.get(w) || 0) + 1);
+    }
+    return counts;
+  }
+
+  function rank(counts) {
+    var pairs = Array.from(counts.entries());
+    pairs.sort(function (a, b) {
+      if (b[1] !== a[1]) return b[1] - a[1];
+      return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0;
+    });
+    return pairs;
+  }
+
+  function longestWord(words) {
+    var best = '';
+    for (var i = 0; i < words.length; i++) {
+      if (words[i].length > best.length) best = words[i];
+    }
+    return best;
+  }
+
+  function drawChart(pairs) {
+    chart.innerHTML = '';
+    if (!pairs.length) return;
+    var top = pairs.slice(0, 8);
+    var max = top[0][1];
+    top.forEach(function (pair) {
+      var bar = document.createElement('div');
+      bar.className = 'bar';
+      bar.title = pair[0] + ' x ' + pair[1];
+      var fill = document.createElement('i');
+      fill.style.height = (18 + 100 * pair[1] / max) + 'px';
+      var label = document.createElement('span');
+      label.textContent = pair[0];
+      bar.appendChild(fill);
+      bar.appendChild(label);
+      chart.appendChild(bar);
+    });
+  }
+
+  function update() {
+    var words = cleanWords(text.value);
+    var counts = countWords(words);
+    var pairs = rank(counts);
+    var once = pairs.filter(function (p) { return p[1] === 1; });
+
+    out.total.textContent = words.length;
+    out.unique.textContent = counts.size;
+    out.once.textContent = once.length;
+    out.longest.textContent = longestWord(words) || '-';
+    drawChart(pairs);
+
+    if (!words.length) {
+      status.textContent = 'The text is empty. Total 0, unique 0, no longest word.';
+    } else {
+      var leader = pairs[0];
+      status.textContent = words.length + ' words, ' + counts.size + ' unique. "'
+        + leader[0] + '" leads with ' + leader[1] + ' use'
+        + (leader[1] === 1 ? '' : 's') + '.';
+    }
+
+    log.innerHTML = '';
+    if (words.length) {
+      var line = document.createElement('div');
+      line.textContent = 'clean: ' + words.slice(0, 24).join(' ')
+        + (words.length > 24 ? ' ...' : '');
+      log.appendChild(line);
+      var lookup = document.createElement('div');
+      lookup.innerHTML = '<b>hash lookups</b> ' + words.length
+        + ' <b>keys in map</b> ' + counts.size;
+      log.appendChild(lookup);
+    }
+  }
+
+  var timer = null;
+  text.addEventListener('input', function () {
+    clearTimeout(timer);
+    timer = setTimeout(update, 120);
+  });
+
+  document.getElementById('btn-count').addEventListener('click', update);
+  document.getElementById('btn-sample').addEventListener('click', function () {
+    text.value = SAMPLE;
+    update();
+    text.focus();
+  });
+  document.getElementById('btn-clear').addEventListener('click', function () {
+    text.value = '';
+    update();
+    text.focus();
+  });
+
+  text.value = SAMPLE;
+  update();
+})();
+</script>
+</body>
+</html>

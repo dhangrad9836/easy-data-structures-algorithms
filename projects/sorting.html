@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leaderboard: two sorting algorithms - Python Project Lab</title>
+<meta name="description" content="Build a game leaderboard in Python with insertion sort and merge sort written by hand, count the comparisons, and time both against sorted().">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>
+  #bars { align-items: flex-end; justify-content: flex-start; min-height: 200px; padding: 16px 18px; }
+  #bars .bar { width: 40px; }
+  @media (max-width: 640px) { #bars .bar { width: 28px; } }
+</style>
+</head>
+<body data-page="sorting" data-py="leaderboard.py">
+<div id="nav"></div>
+<main class="page">
+  <p class="crumb"><a href="../index.html">Projects</a> / <span>Leaderboard</span></p>
+  <h1>Project 5: Sort a leaderboard two ways</h1>
+  <p class="lede">
+    You build a score table for a small game, then sort it with two hand-written
+    algorithms. Insertion sort is short and easy to trust. Merge sort is longer and much
+    faster on big lists. The app counts the comparisons so the difference is a number,
+    not a guess.
+  </p>
+  <div class="meta">
+    <span class="tag lvl-3">Medium</span>
+    <span class="tag">~50 min</span>
+    <span class="tag">Sorting</span>
+    <span class="tag">Python 3</span>
+  </div>
+
+  <section id="demo">
+    <h2>Try it</h2>
+    <p>
+      The bars are eight game scores. A tall bar is a high score. The app must put the
+      tallest bar on the left.
+    </p>
+    <div class="demo">
+      <div class="demo-controls">
+        <button class="btn ghost small" type="button" id="shuffle">Shuffle scores</button>
+        <button class="btn small" type="button" id="run-insertion">Insertion sort</button>
+        <button class="btn small" type="button" id="run-merge">Merge sort</button>
+        <button class="btn ghost small" type="button" id="run-compare">Compare</button>
+      </div>
+      <div class="stage" id="bars" aria-live="polite"></div>
+      <p class="hint" id="demo-status">Eight scores, in the order they arrived.</p>
+      <div class="log" id="demo-log"></div>
+    </div>
+    <p class="note" style="margin-top:14px">
+      The demo sorts numbers, not full records, to keep the bars simple.
+      The merge step you see is the same merge step as in the Python code.
+    </p>
+  </section>
+
+  <section id="build">
+    <h2>What you will build</h2>
+    <ul>
+      <li>A leaderboard for a small game. Each row holds a player name, a score and a level.</li>
+      <li><code class="inline">insertion_sort()</code>, written by hand, with a comparison counter.</li>
+      <li><code class="inline">merge_sort()</code>, written by hand, with the same counter.</li>
+      <li>One ordering rule that both algorithms use: high score first, name A to Z on a tie.</li>
+      <li>A top-three table with rank numbers.</li>
+      <li>A timing check on 2000 records that compares both sorts with Python's <code class="inline">sorted()</code>.</li>
+    </ul>
+  </section>
+
+  <section id="ideas">
+    <h2>The idea, in plain words</h2>
+    <p>
+      Sorting means putting items in order. To do that, an algorithm needs to ask one
+      question again and again: <strong>does item A come before item B?</strong> Each
+      question is one <strong>comparison</strong>. It is the unit of work in this project.
+      A sort that needs 20 comparisons is cheaper than a sort that needs 2,000.
+    </p>
+    <p>
+      <strong>Insertion sort</strong> works like a hand of playing cards. You hold a sorted
+      group in your left hand. You pick up one new card with your right hand, compare it
+      with the cards in your left hand from right to left, and slide the bigger cards one
+      place across until the card fits. Repeat for every card.
+    </p>
+    <p>
+      <strong>Merge sort</strong> works like two piles of exam papers that are already in
+      order. You look at the top paper of each pile, take the one that belongs first, and
+      repeat. That step is a <strong>merge</strong>. To get the two sorted piles, merge sort
+      splits the whole list in half again and again until each pile holds one item. One
+      item is always sorted.
+    </p>
+    <p>
+      The cost of a sort grows with the number of records, but not in the same way.
+      Insertion sort does about <code class="inline">n * n / 2</code> comparisons in the
+      worst case. We write that as <strong>O(n&sup2;)</strong>, "grows like n squared".
+      Merge sort does about <code class="inline">n * log2(n)</code> comparisons, written
+      <strong>O(n log n)</strong>. Doubling the input doubles the cost of merge sort, but
+      it fourfies the cost of insertion sort.
+    </p>
+    <div class="panel">
+      <table class="table">
+        <thead>
+          <tr><th>Records</th><th>Insertion sort (worst case)</th><th>Merge sort (about)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>8</td><td>28</td><td>17</td></tr>
+          <tr><td>100</td><td>4,950</td><td>664</td></tr>
+          <tr><td>1,000</td><td>499,500</td><td>9,966</td></tr>
+          <tr><td>2,000</td><td>1,999,000</td><td>21,931</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note" style="margin-top:14px">
+      At eight records the two sorts need a similar number of comparisons. That is why
+      small tables hide the difference. The gap opens fast: near two million comparisons
+      against about twenty-two thousand at 2000 records.
+    </p>
+  </section>
+
+  <section id="code">
+    <h2>The complete code</h2>
+    <p>
+      Save this as <code class="inline">leaderboard.py</code> and run it. It uses only the
+      standard library: <code class="inline">random</code> makes test data,
+      <code class="inline">time</code> measures the sorts, and
+      <code class="inline">typing</code> documents the record shape.
+    </p>
+    <pre class="code" data-lang="python"><code>"""Leaderboard: sort game scores two ways.
+
+The app keeps a table of players. Each record is a tuple:
+    (name, score, level)
+
+Two hand-written algorithms sort the table, highest score first, and name
+A to Z when two scores are equal:
+
+    insertion_sort()  simple, O(n^2), good for short lists
+    merge_sort()      divide and conquer, O(n log n)
+
+Both count their comparisons. The app also times them against Python's
+built-in sorted() on a bigger list, so you can see the difference.
+
+Standard library only. Run it with:  python3 leaderboard.py
+"""
+
+from __future__ import annotations
+
+import random
+import time
+from typing import List, Sequence, Tuple
+
+Record = Tuple[str, int, int]
+
+
+# --------------------------------------------------------------------------
+# The ordering rule
+# --------------------------------------------------------------------------
+
+def comes_before(first: Record, second: Record) -&gt; bool:
+    """Return True when ``first`` must stand above ``second``.
+
+    A higher score wins. On a tie, the name that comes first in the
+    alphabet wins.
+    """
+    if first[1] != second[1]:
+        return first[1] &gt; second[1]
+    return first[0] &lt; second[0]
+
+
+class Tally:
+    """A small counter. One object, one number, one method."""
+
+    def __init__(self) -&gt; None:
+        self.count = 0
+
+    def add(self, step: int = 1) -&gt; None:
+        self.count += step
+
+
+# --------------------------------------------------------------------------
+# Insertion sort
+# --------------------------------------------------------------------------
+
+def insertion_sort(records: Sequence[Record]) -&gt; Tuple[List[Record], int]:
+    """Sort records with insertion sort. Return (sorted list, comparisons).
+
+    Insertion sort walks the list once. For every record it shifts the
+    records above it down by one place until the record fits in its slot.
+    """
+    items = list(records)
+    tally = Tally()
+
+    for index in range(1, len(items)):
+        current = items[index]
+        position = index - 1
+
+        while position &gt;= 0:
+            tally.add()
+            if comes_before(current, items[position]):
+                items[position + 1] = items[position]
+                position -= 1
+            else:
+                break
+
+        items[position + 1] = current
+
+    return items, tally.count
+
+
+# --------------------------------------------------------------------------
+# Merge sort
+# --------------------------------------------------------------------------
+
+def merge_sort(records: Sequence[Record]) -&gt; Tuple[List[Record], int]:
+    """Sort records with merge sort. Return (sorted list, comparisons)."""
+    tally = Tally()
+    items = _sort_half(list(records), tally)
+    return items, tally.count
+
+
+def _sort_half(items: List[Record], tally: Tally) -&gt; List[Record]:
+    """Sort one half of the list, then return it.
+
+    A list with zero or one record is already sorted. That is the stop
+    rule that ends the recursion.
+    """
+    if len(items) &lt;= 1:
+        return items
+
+    middle = len(items) // 2
+    left = _sort_half(items[:middle], tally)
+    right = _sort_half(items[middle:], tally)
+    return _merge(left, right, tally)
+
+
+def _merge(left: List[Record], right: List[Record], tally: Tally) -&gt; List[Record]:
+    """Join two sorted halves into one sorted list."""
+    merged: List[Record] = []
+    i = 0
+    j = 0
+
+    while i &lt; len(left) and j &lt; len(right):
+        tally.add()
+        if comes_before(left[i], right[j]):
+            merged.append(left[i])
+            i += 1
+        else:
+            merged.append(right[j])
+            j += 1
+
+    merged.extend(left[i:])
+    merged.extend(right[j:])
+    return merged
+
+
+# --------------------------------------------------------------------------
+# Small app functions
+# --------------------------------------------------------------------------
+
+def top_three(sorted_records: Sequence[Record]) -&gt; List[Record]:
+    """Return the first three records. The list must be sorted already."""
+    return list(sorted_records[:3])
+
+
+def format_table(records: Sequence[Record], limit: int = 0) -&gt; str:
+    """Return the records as a text table with rank numbers."""
+    rows = records[:limit] if limit else records
+    lines = [f"{'RANK':&gt;4}  {'PLAYER':&lt;8}{'SCORE':&gt;7}{'LEVEL':&gt;7}"]
+    for rank, (name, score, level) in enumerate(rows, start=1):
+        lines.append(f"{rank:&gt;4}  {name:&lt;8}{score:&gt;7}{level:&gt;7}")
+    return "\n".join(lines)
+
+
+def build_big_list(size: int = 2000) -&gt; List[Record]:
+    """Make a list of random records for the timing check."""
+    rng = random.Random(7)
+    names = ["ada", "arlo", "ines", "mira", "neel", "ravi", "tom", "zoe"]
+    return [
+        (f"{rng.choice(names)}{index % 97}", rng.randint(100, 3000), rng.randint(1, 20))
+        for index in range(size)
+    ]
+
+
+def best_time(function, records: Sequence[Record]) -&gt; float:
+    """Run a sort three times and return the fastest time in milliseconds."""
+    fastest = float("inf")
+    for _ in range(3):
+        start = time.perf_counter()
+        function(records)
+        fastest = min(fastest, time.perf_counter() - start)
+    return fastest * 1000
+
+
+def timing_check(records: Sequence[Record]) -&gt; None:
+    """Time insertion sort, merge sort and sorted() on the same records."""
+    print(f"\nTiming check on {len(records)} records (fastest of 3 runs)")
+    insert_ms = best_time(lambda rows: insertion_sort(rows), records)
+    merge_ms = best_time(lambda rows: merge_sort(rows), records)
+    builtin_ms = best_time(lambda rows: sorted(rows, key=tally_key), records)
+
+    print(f"  insertion sort   {insert_ms:8.2f} ms")
+    print(f"  merge sort       {merge_ms:8.2f} ms")
+    print(f"  built-in sorted  {builtin_ms:8.2f} ms")
+    print(f"  merge sort is {insert_ms / merge_ms:5.1f} times faster here")
+
+
+def tally_key(record: Record) -&gt; Tuple[int, str]:
+    """Key function for sorted(). It mirrors comes_before()."""
+    return (-record[1], record[0])
+
+
+# --------------------------------------------------------------------------
+# The app
+# --------------------------------------------------------------------------
+
+def main() -&gt; None:
+    players: List[Record] = [
+        ("mira", 1840, 12),
+        ("arlo", 2210, 15),
+        ("zoe", 1975, 13),
+        ("neel", 2210, 14),
+        ("ines", 1420, 9),
+        ("tom", 1755, 11),
+        ("ada", 2600, 18),
+        ("ravi", 1420, 8),
+    ]
+
+    print("Starting table (unsorted)")
+    print(format_table(players))
+
+    by_insertion, insert_checks = insertion_sort(players)
+    by_merge, merge_checks = merge_sort(players)
+
+    print("\nAfter insertion sort")
+    print(format_table(by_insertion))
+    print(f"\ncomparisons: insertion {insert_checks}, merge {merge_checks}")
+
+    print("\nTop three")
+    print(format_table(top_three(by_merge)))
+
+    both_agree = by_insertion == by_merge
+    print(f"\nBoth algorithms agree: {both_agree}")
+
+    timing_check(build_big_list(2000))
+
+
+if __name__ == "__main__":
+    main()
+</code></pre>
+  </section>
+
+  <section id="walkthrough">
+    <h2>Walkthrough</h2>
+    <p>
+      Each step takes one part of the file, shows the lines, and explains why they are
+      there.
+    </p>
+
+    <div class="walk">
+      <h3><span class="n">1</span> Name the shape of one record</h3>
+      <p>
+        A leaderboard row holds three values: name, score and level. This line gives that
+        shape a name, so every function can use the same short word.
+      </p>
+      <pre class="code" data-lang="python"><code>Record = Tuple[str, int, int]</code></pre>
+      <p>
+        A tuple keeps the three values together and makes each row small. A
+        <code class="inline">dataclass</code> would also work, but a tuple needs no extra
+        code and is easy to read. The type alias is only a note for the reader and for your
+        editor, so Python copies nothing here.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">2</span> Write the ordering rule once</h3>
+      <p>
+        Both algorithms must agree on what "first" means. So the rule lives in one
+        function, and only that function decides the order.
+      </p>
+      <pre class="code" data-lang="python"><code>def comes_before(first: Record, second: Record) -&gt; bool:
+    """Return True when ``first`` must stand above ``second``.
+
+    A higher score wins. On a tie, the name that comes first in the
+    alphabet wins.
+    """
+    if first[1] != second[1]:
+        return first[1] &gt; second[1]
+    return first[0] &lt; second[0]</code></pre>
+      <p>
+        <code class="inline">first[1]</code> is the score, because Python counts from
+        zero. If the scores differ, the bigger score wins. If they are equal, the names
+        decide. Without the tie rule, two players with the same score could swap places
+        between two runs, and a leaderboard must not do that.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">3</span> Count the work in one place</h3>
+      <p>
+        To compare the two sorts, both must count in the same way. A tiny class holds one
+        number and one method.
+      </p>
+      <pre class="code" data-lang="python"><code>class Tally:
+    """A small counter. One object, one number, one method."""
+
+    def __init__(self) -&gt; None:
+        self.count = 0
+
+    def add(self, step: int = 1) -&gt; None:
+        self.count += step</code></pre>
+      <p>
+        A plain integer will not work here. Merge sort calls itself, and an integer inside
+        a function cannot be changed by the calls below it. An object travels down as an
+        argument, and every call can add to the same number.
+      </p>
+      <p class="note">
+        Count comparisons, not seconds. A count is the same on every computer. Seconds
+        depend on the machine and on what else it is doing.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">4</span> Insertion sort: the outer loop</h3>
+      <p>
+        Start with a copy of the list, so the caller's list stays as it was. Then walk the
+        list from the second record to the last.
+      </p>
+      <pre class="code" data-lang="python"><code>    items = list(records)
+    tally = Tally()
+
+    for index in range(1, len(items)):
+        current = items[index]
+        position = index - 1</code></pre>
+      <p>
+        The loop starts at 1, not 0. The record at position 0 is a sorted pile with one
+        item, and one item is always sorted. <code class="inline">current</code> is the card
+        you lift out of the list. <code class="inline">position</code> points at the card
+        directly above it.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">5</span> Insertion sort: shift, do not swap</h3>
+      <p>
+        Compare the lifted card with the card above it. If the card above must stand
+        lower, copy it down one place. The empty slot moves up. Stop as soon as the
+        lifted card fits.
+      </p>
+      <pre class="code" data-lang="python"><code>        while position &gt;= 0:
+            tally.add()
+            if comes_before(current, items[position]):
+                items[position + 1] = items[position]
+                position -= 1
+            else:
+                break
+
+        items[position + 1] = current</code></pre>
+      <p>
+        One comparison, counted before the test. Then either the shift, or
+        <code class="inline">break</code>, which leaves the loop. After the loop,
+        <code class="inline">position + 1</code> is the empty slot. It is one below
+        <code class="inline">position</code> because the loop moves up once more, or because
+        it went one below zero. This is why the last line writes to
+        <code class="inline">position + 1</code> and not to
+        <code class="inline">position</code>.
+      </p>
+      <p class="note">
+        A swap needs three assignments. A shift needs one. On a long list that difference
+        shows up.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">6</span> Merge sort: the stop rule and the split</h3>
+      <p>
+        Merge sort calls itself. Every recursive function needs a case so simple that it
+        returns at once, or it never stops.
+      </p>
+      <pre class="code" data-lang="python"><code>    if len(items) &lt;= 1:
+        return items
+
+    middle = len(items) // 2
+    left = _sort_half(items[:middle], tally)
+    right = _sort_half(items[middle:], tally)
+    return _merge(left, right, tally)</code></pre>
+      <p>
+        A list of zero or one record is already sorted, so it comes back unchanged. For
+        any longer list, cut it in half with <code class="inline">//</code> (whole-number
+        division), sort each half with the same function, and merge the two sorted halves.
+      </p>
+      <p>
+        The slices make new lists. That costs memory, and it keeps the code short enough
+        to check by eye. Step 9 looks at the cost.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">7</span> Merge with two fingers</h3>
+      <p>
+        Put one finger on the top of each sorted half. Take the record that must come
+        first, then move that finger down one place. Repeat until one half runs out.
+      </p>
+      <pre class="code" data-lang="python"><code>    merged: List[Record] = []
+    i = 0
+    j = 0
+
+    while i &lt; len(left) and j &lt; len(right):
+        tally.add()
+        if comes_before(left[i], right[j]):
+            merged.append(left[i])
+            i += 1
+        else:
+            merged.append(right[j])
+            j += 1
+
+    merged.extend(left[i:])
+    merged.extend(right[j:])
+    return merged</code></pre>
+      <p>
+        The <code class="inline">while</code> loop needs both halves to have records left.
+        One comparison per record taken. When one half is empty, the other half is already
+        sorted, so <code class="inline">extend</code> copies the rest in one go. No more
+        comparisons are needed there.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">8</span> Why the count grows so differently</h3>
+      <p>
+        Draw the split for eight records: 8 becomes 4 and 4, then 2 and 2, then 1 and 1.
+        The list halves three times, and 2 * 2 * 2 = 8. That is why the depth of the
+        recursion is <code class="inline">log2(n)</code>. For 2000 records the depth is
+        about 11, because 2 to the power 11 is 2048.
+      </p>
+      <p>
+        At each level of the tree, every record takes part in exactly one merge. So one
+        level costs about <code class="inline">n</code> comparisons, and the whole sort
+        costs about <code class="inline">n * log2(n)</code>. Insertion sort has no such
+        tree. When a record is far from its place, it moves one step per comparison, and a
+        bad list makes that happen for almost every record.
+      </p>
+      <p class="note">
+        Merge sort is also <strong>stable</strong>: equal records keep their old order.
+        The name tie-break makes the order clear anyway, but stability matters when you
+        sort by one field after another.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">9</span> Top three and a readable table</h3>
+      <p>
+        The table needs rank numbers, so the code numbers the rows while it prints them.
+      </p>
+      <pre class="code" data-lang="python"><code>def top_three(sorted_records: Sequence[Record]) -&gt; List[Record]:
+    """Return the first three records. The list must be sorted already."""
+    return list(sorted_records[:3])</code></pre>
+      <p>
+        Slicing stops safely at the end of a short list, so a board with two players
+        returns two rows and does not fail. The docstring says the list must be sorted:
+        <code class="inline">top_three</code> does not sort anything itself.
+      </p>
+      <pre class="code" data-lang="python"><code>    rows = records[:limit] if limit else records
+    lines = [f"{'RANK':&gt;4}  {'PLAYER':&lt;8}{'SCORE':&gt;7}{'LEVEL':&gt;7}"]
+    for rank, (name, score, level) in enumerate(rows, start=1):
+        lines.append(f"{rank:&gt;4}  {name:&lt;8}{score:&gt;7}{level:&gt;7}")</code></pre>
+      <p>
+        In an f-string, <code class="inline">&gt;4</code> means "right align in four
+        spaces" and <code class="inline">&lt;8</code> means "left align in eight spaces".
+        <code class="inline">enumerate(rows, start=1)</code> gives the rank and the record
+        in one loop, and the tuple unpacking
+        <code class="inline">(name, score, level)</code> opens the record.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">10</span> Time it in a fair way</h3>
+      <p>
+        <code class="inline">time.perf_counter()</code> is a clock made for short jobs.
+        Call it before the sort, call it again after, and subtract. Run the job three times
+        and keep the fastest result, because one slow run is noise from the operating
+        system.
+      </p>
+      <pre class="code" data-lang="python"><code>def best_time(function, records: Sequence[Record]) -&gt; float:
+    """Run a sort three times and return the fastest time in milliseconds."""
+    fastest = float("inf")
+    for _ in range(3):
+        start = time.perf_counter()
+        function(records)
+        fastest = min(fastest, time.perf_counter() - start)
+    return fastest * 1000</code></pre>
+      <p>
+        The function takes any callable, so the same timer works for both sorts and for
+        <code class="inline">sorted()</code>. The <code class="inline">lambda</code> below
+        gives the built-in a key function. A key takes one record and returns the value to
+        sort by, and <code class="inline">(-score, name)</code> means "high score first,
+        then name".
+      </p>
+      <pre class="code" data-lang="python"><code>    insert_ms = best_time(lambda rows: insertion_sort(rows), records)
+    merge_ms = best_time(lambda rows: merge_sort(rows), records)
+    builtin_ms = best_time(lambda rows: sorted(rows, key=tally_key), records)</code></pre>
+      <p>
+        The built-in wins by a wide margin. It is not a different idea: it is Timsort, a
+        merge sort that also looks for already-sorted runs, and it runs in C. The honest
+        lesson is this: learn the algorithm, then use <code class="inline">sorted()</code>
+        in real code.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">11</span> Put it together in main</h3>
+      <p>
+        The last step runs both sorts on the same eight players and checks that the two
+        answers match.
+      </p>
+      <pre class="code" data-lang="python"><code>    by_insertion, insert_checks = insertion_sort(players)
+    by_merge, merge_checks = merge_sort(players)
+
+    print("\nAfter insertion sort")
+    print(format_table(by_insertion))
+    print(f"\ncomparisons: insertion {insert_checks}, merge {merge_checks}")</code></pre>
+      <p>
+        Each sort returns a list and a number, so the unpacking keeps both. Two different
+        algorithms that give the same answer is a cheap and strong test. If the lists
+        differ, one of them has a bug.
+      </p>
+      <pre class="code" data-lang="python"><code>    both_agree = by_insertion == by_merge
+    print(f"\nBoth algorithms agree: {both_agree}")</code></pre>
+      <p>
+        <code class="inline">main()</code> holds the script, and
+        <code class="inline">if __name__ == "__main__":</code> runs it only when you start
+        the file directly. Another file can import <code class="inline">merge_sort</code>
+        without printing the whole table.
+      </p>
+    </div>
+  </section>
+
+  <section id="run">
+    <h2>Run it</h2>
+    <p>Download the file, open a terminal in its folder, and run it with Python 3.</p>
+    <pre class="code" data-lang="bash"><code>python3 leaderboard.py</code></pre>
+    <p>The output on this machine (the timings change from computer to computer):</p>
+    <pre class="output"><code>Starting table (unsorted)
+RANK  PLAYER    SCORE  LEVEL
+   1  mira       1840     12
+   2  arlo       2210     15
+   3  zoe        1975     13
+   4  neel       2210     14
+   5  ines       1420      9
+   6  tom        1755     11
+   7  ada        2600     18
+   8  ravi       1420      8
+
+After insertion sort
+RANK  PLAYER    SCORE  LEVEL
+   1  ada        2600     18
+   2  arlo       2210     15
+   3  neel       2210     14
+   4  zoe        1975     13
+   5  mira       1840     12
+   6  tom        1755     11
+   7  ines       1420      9
+   8  ravi       1420      8
+
+comparisons: insertion 16, merge 15
+
+Top three
+RANK  PLAYER    SCORE  LEVEL
+   1  ada        2600     18
+   2  arlo       2210     15
+   3  neel       2210     14
+
+Both algorithms agree: True
+
+Timing check on 2000 records (fastest of 3 runs)
+  insertion sort     209.35 ms
+  merge sort           4.97 ms
+  built-in sorted      0.49 ms
+  merge sort is  42.1 times faster here</code></pre>
+    <p class="note">
+      Your numbers will differ. The order and the agreement check will not.
+    </p>
+  </section>
+
+  <section id="next">
+    <h2>Try these changes</h2>
+    <ol>
+      <li>Add a fourth field, games played, and change the tie rule to "more games first".</li>
+      <li>Use <code class="inline">bisect.insort</code> to place each record, then count how many shifts disappear.</li>
+      <li>Time lists of 100, 500, 1000 and 2000 records and print a table of the results next to the counts.</li>
+      <li>Let the user add players from the keyboard until they type <code class="inline">done</code>, and print the board after each add.</li>
+      <li>Replace the counter with a small decorator that counts calls to <code class="inline">comes_before</code>. Keep the output the same.</li>
+    </ol>
+  </section>
+</main>
+<div id="foot"></div>
+<script src="../assets/js/site.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var values = [420, 910, 155, 705, 330, 880, 240, 610];
+  var timer = null;
+  var playing = false;
+  var buttons = ['shuffle', 'run-insertion', 'run-merge', 'run-compare'];
+
+  function byId(id) { return document.getElementById(id); }
+
+  function draw(hot, done) {
+    var stage = byId('bars');
+    var max = Math.max.apply(null, values);
+    stage.innerHTML = '';
+    values.forEach(function (value, index) {
+      var bar = document.createElement('div');
+      bar.className = 'bar';
+      var fill = document.createElement('i');
+      fill.style.height = (26 + Math.round((value / max) * 115)) + 'px';
+      var label = document.createElement('span');
+      label.textContent = value;
+      bar.appendChild(fill);
+      bar.appendChild(label);
+      if (hot && hot.indexOf(index) >= 0) { bar.className += ' hot'; }
+      if (done === 'all' || (typeof done === 'number' && index < done)) {
+        bar.className += ' done';
+      }
+      stage.appendChild(bar);
+    });
+  }
+
+  function log(text, cls) {
+    var box = byId('demo-log');
+    var line = document.createElement('div');
+    if (cls) { line.className = cls; }
+    line.textContent = text;
+    box.appendChild(line);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function status(text) { byId('demo-status').textContent = text; }
+
+  function lock(on) {
+    playing = on;
+    buttons.forEach(function (id) { byId(id).disabled = on; });
+  }
+
+  function play(frames, endText) {
+    if (playing) { return; }
+    lock(true);
+    var index = 0;
+    function step() {
+      var frame = frames[index];
+      values = frame.arr.slice();
+      draw(frame.hot, frame.done);
+      index += 1;
+      if (index < frames.length) {
+        timer = setTimeout(step, 240);
+      } else {
+        lock(false);
+        status(endText);
+      }
+    }
+    step();
+  }
+
+  function insertionFrames(source) {
+    var arr = source.slice();
+    var frames = [];
+    for (var i = 1; i < arr.length; i += 1) {
+      var current = arr[i];
+      var position = i - 1;
+      frames.push({ arr: arr.slice(), hot: [position, i], done: i });
+      while (position >= 0 && arr[position] < current) {
+        frames.push({ arr: arr.slice(), hot: [position], done: i });
+        arr[position + 1] = arr[position];
+        position -= 1;
+        frames.push({ arr: arr.slice(), hot: [position + 1], done: i });
+      }
+      arr[position + 1] = current;
+      frames.push({ arr: arr.slice(), hot: [position + 1], done: i + 1 });
+    }
+    frames.push({ arr: arr.slice(), hot: [], done: 'all' });
+    return frames;
+  }
+
+  function mergeFrames(source) {
+    var arr = source.slice();
+    var frames = [];
+    function sort(lo, hi) {
+      if (hi - lo <= 1) { return; }
+      var mid = (lo + hi) >> 1;
+      sort(lo, mid);
+      sort(mid, hi);
+      var buffer = [], i = lo, j = mid;
+      while (i < mid && j < hi) {
+        if (arr[i] >= arr[j]) { buffer.push(arr[i]); i += 1; }
+        else { buffer.push(arr[j]); j += 1; }
+      }
+      while (i < mid) { buffer.push(arr[i]); i += 1; }
+      while (j < hi) { buffer.push(arr[j]); j += 1; }
+      for (var k = 0; k < buffer.length; k += 1) { arr[lo + k] = buffer[k]; }
+      var hot = [];
+      for (var p = lo; p < hi; p += 1) { hot.push(p); }
+      frames.push({ arr: arr.slice(), hot: hot, done: false });
+    }
+    sort(0, arr.length);
+    frames.push({ arr: arr.slice(), hot: [], done: 'all' });
+    return frames;
+  }
+
+  function counts(source) {
+    var a = source.slice(), ins = 0;
+    for (var i = 1; i < a.length; i += 1) {
+      var current = a[i], j = i - 1;
+      while (j >= 0) {
+        ins += 1;
+        if (a[j] < current) { a[j + 1] = a[j]; j -= 1; } else { break; }
+      }
+      a[j + 1] = current;
+    }
+    var mer = 0;
+    function ms(items) {
+      if (items.length <= 1) { return items; }
+      var mid = items.length >> 1;
+      var left = ms(items.slice(0, mid));
+      var right = ms(items.slice(mid));
+      var out = [], p = 0, q = 0;
+      while (p < left.length && q < right.length) {
+        mer += 1;
+        if (left[p] >= right[q]) { out.push(left[p]); p += 1; }
+        else { out.push(right[q]); q += 1; }
+      }
+      return out.concat(left.slice(p), right.slice(q));
+    }
+    ms(source.slice());
+    return { insertion: ins, merge: mer };
+  }
+
+  byId('shuffle').addEventListener('click', function () {
+    if (playing) { return; }
+    values = [];
+    for (var i = 0; i < 8; i += 1) {
+      values.push(100 + Math.floor(Math.random() * 890));
+    }
+    draw(null, false);
+    byId('demo-log').innerHTML = '';
+    status('New scores. Press a sort button to put them in order.');
+  });
+
+  byId('run-insertion').addEventListener('click', function () {
+    log('insertion sort: lift each score and shift bigger scores right');
+    play(insertionFrames(values), 'Insertion sort is done. Tallest bar on the left.');
+  });
+
+  byId('run-merge').addEventListener('click', function () {
+    log('merge sort: sort each half, then merge the two halves');
+    play(mergeFrames(values), 'Merge sort is done. Tallest bar on the left.');
+  });
+
+  byId('run-compare').addEventListener('click', function () {
+    if (playing) { return; }
+    var result = counts(values);
+    log('same eight scores, two algorithms', '');
+    log('insertion sort: ' + result.insertion + ' comparisons');
+    log('merge sort:     ' + result.merge + ' comparisons');
+    values.sort(function (a, b) { return b - a; });
+    draw(null, 'all');
+    status('Compare counts the comparisons on the current eight scores.');
+  });
+
+  draw(null, false);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maze solver with breadth-first search - Python Project Lab</title>
+<meta name="description" content="Solve a 9 by 9 maze in Python with breadth-first search: neighbours, a queue, a parent map and the shortest path.">
+<link rel="stylesheet" href="../assets/css/style.css">
+<style>
+  .maze-wrap { display: flex; justify-content: center; padding: 14px 0; }
+  button.tile { padding: 0; cursor: pointer; font: 700 10px/1 var(--mono); color: #04121d; }
+  button.tile:disabled { cursor: default; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; font-size: 12.5px; color: var(--muted); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--line); display: inline-block; }
+  .swatch.start { background: var(--green); border-color: #2f9a5b; }
+  .swatch.goal { background: var(--purple); border-color: #8b5cf6; }
+  .swatch.visit { background: rgba(90, 169, 230, 0.45); border-color: #3d7dad; }
+  .swatch.path { background: var(--accent-2); border-color: #b79413; }
+  .swatch.wall { background: #05090f; border-color: #05090f; }
+  .maze-stats { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  .maze-stats div { flex: 1 1 110px; border: 1px solid var(--line-soft); border-radius: 10px; padding: 9px 12px; background: #0a1120; }
+  .maze-stats b { display: block; font: 700 18px/1.3 var(--mono); }
+  .maze-stats small { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.5px; }
+</style>
+</head>
+<body data-page="maze" data-py="maze_solver.py">
+<div id="nav"></div>
+
+<main class="page">
+  <p class="crumb"><a href="../index.html">Projects</a> / <span>Maze solver</span></p>
+  <h1>Project 8: Solve a maze with breadth-first search</h1>
+  <p class="lede">
+    A 9 by 9 grid, one start, one exit. The app finds the route with the fewest moves and draws it,
+    plus every cell the search had to look at. The algorithm is <strong>breadth-first search</strong>:
+    visit the near cells first, then the far ones.
+  </p>
+  <div class="meta">
+    <span class="tag lvl-3">Medium</span>
+    <span class="tag">~60 min</span>
+    <span class="tag">Breadth-first search</span>
+    <span class="tag">Python 3</span>
+  </div>
+
+  <section id="demo" style="margin-top:36px">
+    <h2>Try it</h2>
+    <p>
+      Press <strong>Solve</strong> and watch the search grow from the green start cell in rings.
+      Blue cells are cells the search reached. The yellow line is the shortest route it found.
+      Click any dark cell to add or remove a wall, then solve again. You can block the exit to see
+      the search give up after it has checked every open cell.
+    </p>
+    <div class="demo">
+      <div class="demo-controls">
+        <button type="button" class="btn small" id="solve">Solve</button>
+        <button type="button" class="btn ghost small" id="clear">Clear marks</button>
+        <button type="button" class="btn ghost small" id="reset">Reset maze</button>
+        <button type="button" class="btn ghost small" id="open">Empty board</button>
+      </div>
+      <div class="maze-wrap"><div class="maze" id="maze"></div></div>
+      <div class="legend">
+        <span><i class="swatch start"></i> start</span>
+        <span><i class="swatch goal"></i> exit</span>
+        <span><i class="swatch visit"></i> reached</span>
+        <span><i class="swatch path"></i> shortest path</span>
+        <span><i class="swatch wall"></i> wall</span>
+      </div>
+      <div class="maze-stats">
+        <div><b id="s-visit">0</b><small>cells reached</small></div>
+        <div><b id="s-path">0</b><small>moves in path</small></div>
+        <div><b id="s-result">-</b><small>result</small></div>
+      </div>
+      <div class="log" id="log" aria-live="polite"></div>
+    </div>
+    <p class="note" style="margin-top:14px">
+      The search reaches far more cells than the path needs. That is normal, and it is the reason
+      the route is the shortest one: the search never skips a nearer cell to take a farther one.
+    </p>
+  </section>
+
+  <section id="build">
+    <h2>What you will build</h2>
+    <ul>
+      <li>A maze written as a list of strings, so you can read it in the source code.</li>
+      <li>A <code class="inline">neighbours</code> function that checks the edges and the walls.</li>
+      <li>A breadth-first search built on <code class="inline">collections.deque</code>.</li>
+      <li>A parent map that records where each cell came from.</li>
+      <li>A <code class="inline">draw</code> function that prints the wave and the path.</li>
+      <li>A second maze with no route, to show the failure case.</li>
+    </ul>
+    <p class="hint">One file, about 140 lines, standard library only.</p>
+  </section>
+
+  <section id="ideas">
+    <h2>The idea, in plain words</h2>
+    <p>
+      The maze is a <strong>graph</strong>: a set of cells, plus a line between each pair of cells
+      you can walk between. Each cell has at most four neighbours: up, down, left and right. A wall
+      removes a line.
+    </p>
+    <p>
+      The route with the fewest moves is the <strong>shortest path</strong>. Breadth-first search
+      finds it by working in rings. It visits the start, then every cell one move away, then every
+      cell two moves away, and so on. A queue gives exactly that order, because a queue serves the
+      oldest item first: first in, first out.
+    </p>
+    <p>
+      The important rule is this: the first time the search reaches a cell, it used the fewest
+      moves possible, because all nearer cells were already handled. So when the search reaches the
+      exit, the route it came from is a shortest route. No extra check is needed.
+    </p>
+    <p>
+      The app does not store a full route for every cell. That would copy the same cells again and
+      again. Instead it stores one parent per cell in a dict called
+      <code class="inline">came_from</code>. From the exit, follow the parents back to the start.
+      Reverse that list of cells and you have the path.
+    </p>
+    <table class="table">
+      <thead>
+        <tr><th>Question</th><th>Answer in this app</th><th>Cost</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Which cells touch this cell?</td><td><code class="inline">neighbours</code></td><td>4 checks</td></tr>
+        <tr><td>What is next in line?</td><td><code class="inline">queue.popleft()</code></td><td>1 step</td></tr>
+        <tr><td>Have I seen this cell?</td><td><code class="inline">came_from</code> dict</td><td>About 1 step</td></tr>
+        <tr><td>Where did I come from?</td><td><code class="inline">came_from[cell]</code></td><td>1 step</td></tr>
+        <tr><td>Whole search</td><td><code class="inline">solve</code></td><td>One visit per open cell</td></tr>
+      </tbody>
+    </table>
+    <p>
+      With <code class="inline">r</code> rows and <code class="inline">c</code> columns, the search
+      costs about <code class="inline">r × c</code> steps. Each cell goes into the queue once,
+      because a cell is added only when it is not in <code class="inline">came_from</code> yet.
+    </p>
+  </section>
+
+  <section id="code">
+    <h2>The complete code</h2>
+    <p>
+      Copy this into a file called <code class="inline">maze_solver.py</code>, or use the download
+      link in the footer. The walkthrough below takes it in order.
+    </p>
+    <pre class="code" data-lang="python"><code>&quot;&quot;&quot;Solve a maze with breadth-first search.
+
+Breadth-first search (BFS) visits every cell one step from the start, then
+every cell two steps away, and so on. The first time it reaches the goal,
+the route it took is a shortest route.
+
+Run:  python3 maze_solver.py
+&quot;&quot;&quot;
+
+from __future__ import annotations
+
+from collections import deque
+
+Cell = tuple[int, int]
+
+MAZE = [
+    &quot;S..#.....&quot;,
+    &quot;##...###.&quot;,
+    &quot;...#...#.&quot;,
+    &quot;.#####.#.&quot;,
+    &quot;.....#...&quot;,
+    &quot;####.####&quot;,
+    &quot;...#.....&quot;,
+    &quot;.#.#####.&quot;,
+    &quot;.#......E&quot;,
+]
+
+BLOCKED = [
+    &quot;S#.&quot;,
+    &quot;##.&quot;,
+    &quot;..E&quot;,
+]
+
+
+def find_symbol(maze: list[str], symbol: str) -&gt; Cell:
+    &quot;&quot;&quot;Return the (row, column) of one symbol. Raise if it is missing.&quot;&quot;&quot;
+    for row, line in enumerate(maze):
+        column = line.find(symbol)
+        if column != -1:
+            return (row, column)
+    raise ValueError(f&quot;the maze has no {symbol!r}&quot;)
+
+
+def neighbours(maze: list[str], cell: Cell) -&gt; list[Cell]:
+    &quot;&quot;&quot;Return the open cells up, down, left and right of this cell.&quot;&quot;&quot;
+    row, column = cell
+    result: list[Cell] = []
+    for d_row, d_column in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        r, c = row + d_row, column + d_column
+        if 0 &lt;= r &lt; len(maze) and 0 &lt;= c &lt; len(maze[0]) and maze[r][c] != &quot;#&quot;:
+            result.append((r, c))
+    return result
+
+
+def rebuild(came_from: dict[Cell, Cell | None], goal: Cell) -&gt; list[Cell]:
+    &quot;&quot;&quot;Walk the parent links back from the goal and flip the result.&quot;&quot;&quot;
+    path: list[Cell] = []
+    cell: Cell | None = goal
+    while cell is not None:
+        path.append(cell)
+        cell = came_from[cell]
+    path.reverse()
+    return path
+
+
+def solve(maze: list[str]) -&gt; tuple[list[Cell] | None, list[Cell]]:
+    &quot;&quot;&quot;Return the shortest path and the cells visited in search order.&quot;&quot;&quot;
+    start = find_symbol(maze, &quot;S&quot;)
+    goal = find_symbol(maze, &quot;E&quot;)
+
+    queue: deque[Cell] = deque([start])
+    came_from: dict[Cell, Cell | None] = {start: None}
+    order: list[Cell] = []
+
+    while queue:
+        cell = queue.popleft()
+        order.append(cell)
+        if cell == goal:
+            return rebuild(came_from, goal), order
+        for nxt in neighbours(maze, cell):
+            if nxt not in came_from:
+                came_from[nxt] = cell
+                queue.append(nxt)
+    return None, order
+
+
+def draw(maze: list[str], path: list[Cell] = (), seen: list[Cell] = ()) -&gt; str:
+    &quot;&quot;&quot;Draw the maze. Mark the visited cells &#x27;o&#x27; and the path &#x27;*&#x27;.&quot;&quot;&quot;
+    on_path = set(path)
+    visited = set(seen)
+    lines: list[str] = []
+    for row, line in enumerate(maze):
+        marks = []
+        for column, char in enumerate(line):
+            if char in &quot;SE&quot;:
+                marks.append(char)
+            elif (row, column) in on_path:
+                marks.append(&quot;*&quot;)
+            elif (row, column) in visited:
+                marks.append(&quot;o&quot;)
+            else:
+                marks.append(char)
+        lines.append(&quot;&quot;.join(marks))
+    return &quot;\n&quot;.join(lines)
+
+
+def main() -&gt; None:
+    print(&quot;Maze solver with breadth-first search&quot;)
+    print(&quot;=&quot; * 44)
+    print(f&quot;Grid: {len(MAZE)} rows x {len(MAZE[0])} columns&quot;)
+    print(f&quot;Start: {find_symbol(MAZE, &#x27;S&#x27;)}    Goal: {find_symbol(MAZE, &#x27;E&#x27;)}&quot;)
+
+    print()
+    print(&quot;The maze&quot;)
+    print(draw(MAZE))
+
+    path, order = solve(MAZE)
+    print()
+    print(f&quot;Cells visited: {len(order)} of {sum(row.count(&#x27;.&#x27;) for row in MAZE) + 2}&quot;)
+    if path is None:
+        print(&quot;No route from start to goal.&quot;)
+        return
+
+    steps = len(path) - 1
+    print(f&quot;Cells on the path: {len(path)}    moves: {steps}&quot;)
+    print()
+    print(&quot;The search wave (o = reached)&quot;)
+    print(draw(MAZE, seen=order))
+    print()
+    print(&quot;The shortest path (*)&quot;)
+    print(draw(MAZE, path=path))
+    print()
+    print(&quot;First five moves, as (row, column):&quot;)
+    for cell in path[:5]:
+        print(f&quot;  {cell}&quot;)
+    print(f&quot;  ... last cell {path[-1]}&quot;)
+
+    blocked_path, blocked_order = solve(BLOCKED)
+    print()
+    print(&quot;A maze with no route&quot;)
+    print(draw(BLOCKED))
+    print(f&quot;Cells visited before giving up: {len(blocked_order)}&quot;)
+    print(f&quot;Result: {blocked_path}&quot;)
+
+
+if __name__ == &quot;__main__&quot;:
+    main()</code></pre>
+  </section>
+
+  <section id="walkthrough">
+    <h2>Walkthrough</h2>
+
+    <div class="walk">
+      <h3><span class="n">1</span> The maze is a list of strings</h3>
+      <p>
+        Each string is one row. Each character is one cell: <code class="inline">#</code> is a wall,
+        <code class="inline">.</code> is open floor, <code class="inline">S</code> is the start and
+        <code class="inline">E</code> is the exit. This form is easy to read and easy to edit. You
+        see the maze in the source file before you run anything.
+      </p>
+      <pre class="code" data-lang="python"><code>MAZE = [
+    "S..#.....",
+    "##...###.",
+    "...#...#.",
+    ".#####.#.",
+    ".....#...",
+    "####.####",
+    "...#.....",
+    ".#.#####.",
+    ".#......E",
+]</code></pre>
+      <p class="note">
+        All rows must have the same length. The code reads
+        <code class="inline">len(maze[0])</code> as the width, so a short row would leave a gap that
+        the search cannot enter.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">2</span> A cell is a row and a column</h3>
+      <p>
+        A cell is a tuple <code class="inline">(row, column)</code>. Tuples are hashable, so they can
+        be keys in a dict or a set. That is why the search can use
+        <code class="inline">came_from</code> and <code class="inline">set(path)</code> without extra
+        work. <code class="inline">find_symbol</code> scans the rows for the start or the exit.
+      </p>
+      <pre class="code" data-lang="python"><code>def find_symbol(maze: list[str], symbol: str) -&gt; Cell:
+    """Return the (row, column) of one symbol. Raise if it is missing."""
+    for row, line in enumerate(maze):
+        column = line.find(symbol)
+        if column != -1:
+            return (row, column)
+    raise ValueError(f"the maze has no {symbol!r}")</code></pre>
+      <p class="note">
+        <code class="inline">str.find</code> returns -1 when the character is absent. The function
+        raises an error in that case, so a broken maze fails at once with a clear message instead of
+        searching from nowhere.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">3</span> Neighbours, with two checks</h3>
+      <p>
+        For each of the four directions, the code makes the new coordinates and tests two things:
+        is the cell inside the grid, and is it not a wall? Only then does it go into the list. Both
+        checks must be in the same line, because Python checks them from left to right and stops at
+        the first false one.
+      </p>
+      <pre class="code" data-lang="python"><code>    for d_row, d_column in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        r, c = row + d_row, column + d_column
+        if 0 &lt;= r &lt; len(maze) and 0 &lt;= c &lt; len(maze[0]) and maze[r][c] != "#":
+            result.append((r, c))</code></pre>
+      <p>
+        The order matters. If you ask for <code class="inline">maze[r][c]</code> before the bounds
+        check, Python reads row -1, which is the last row, and the search silently walks through
+        the wall of the grid. That bug is hard to see, so keep the bounds test first.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">4</span> A queue holds the frontier</h3>
+      <p>
+        <code class="inline">deque</code> comes from <code class="inline">collections</code>. Adding
+        to the right and removing from the left both cost one step. The queue holds cells that are
+        reached but not yet expanded. It starts with the start cell, and that is the whole setup.
+      </p>
+      <pre class="code" data-lang="python"><code>    queue: deque[Cell] = deque([start])
+    came_from: dict[Cell, Cell | None] = {start: None}
+    order: list[Cell] = []</code></pre>
+      <p class="note">
+        <code class="inline">came_from[start] = None</code> does double duty. It records that the
+        start has no parent, and it marks the start as seen, so the search never adds it again.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">5</span> The main loop</h3>
+      <p>
+        The loop takes the oldest cell, records it in <code class="inline">order</code> for the
+        drawing, and stops when that cell is the exit. Otherwise it adds every unseen neighbour to
+        the queue and notes the parent.
+      </p>
+      <pre class="code" data-lang="python"><code>    while queue:
+        cell = queue.popleft()
+        order.append(cell)
+        if cell == goal:
+            return rebuild(came_from, goal), order
+        for nxt in neighbours(maze, cell):
+            if nxt not in came_from:
+                came_from[nxt] = cell
+                queue.append(nxt)
+    return None, order</code></pre>
+      <p>
+        The test <code class="inline">if nxt not in came_from</code> does two jobs: it stops the
+        search from going back to a cell it already has, and it keeps each cell in the queue once.
+        That is what keeps the cost at one visit per open cell.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">6</span> The goal test comes before the neighbours</h3>
+      <p>
+        The exit is found when it leaves the queue, not when it enters. That is correct for a route
+        length: the cell's parent chain is complete at that moment. It is also simple, because the
+        search has one place where it stops.
+      </p>
+      <p class="note">
+        A depth-first search would also reach the exit, but its route can be long and winding. The
+        queue order is what makes breadth-first search give the fewest moves.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">7</span> Rebuild the path from the parents</h3>
+      <p>
+        Start at the exit. Add the cell, then jump to its parent, until the parent is
+        <code class="inline">None</code>, which is the start. That list runs backwards, so reverse it.
+      </p>
+      <pre class="code" data-lang="python"><code>def rebuild(came_from: dict[Cell, Cell | None], goal: Cell) -&gt; list[Cell]:
+    """Walk the parent links back from the goal and flip the result."""
+    path: list[Cell] = []
+    cell: Cell | None = goal
+    while cell is not None:
+        path.append(cell)
+        cell = came_from[cell]
+    path.reverse()
+    return path</code></pre>
+      <p>
+        This loop is safe because every cell in <code class="inline">came_from</code> has a parent,
+        and the parent chain cannot loop: a cell is added from a cell that is already in the chain.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">8</span> Draw the wave and the path</h3>
+      <p>
+        <code class="inline">draw</code> builds one new string per row. The start and exit keep their
+        letters, so you never lose them. A cell on the path becomes
+        <code class="inline">*</code>, a cell the search reached becomes
+        <code class="inline">o</code>, and everything else stays as it is.
+      </p>
+      <pre class="code" data-lang="python"><code>            if char in "SE":
+                marks.append(char)
+            elif (row, column) in on_path:
+                marks.append("*")
+            elif (row, column) in visited:
+                marks.append("o")
+            else:
+                marks.append(char)</code></pre>
+      <p>
+        The path wins over the wave, so you can see the route through the cells the search
+        reached. Converting the lists to sets once, before the loop, keeps the lookups fast.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">9</span> Print the proof</h3>
+      <p>
+        <code class="inline">main()</code> prints the maze, the visited count, the wave, the path and
+        the first five moves. Two numbers are worth a look: cells visited, and moves in the path.
+      </p>
+      <pre class="code" data-lang="python"><code>    print(f"Cells visited: {len(order)} of {sum(row.count('.') for row in MAZE) + 2}")
+    if path is None:
+        print("No route from start to goal.")
+        return
+    steps = len(path) - 1</code></pre>
+      <p class="note">
+        The search reached 38 of the 50 open cells to find a path of 20 moves. Most of that work
+        went into dead ends. That is the honest cost of a guarantee.
+      </p>
+    </div>
+
+    <div class="walk">
+      <h3><span class="n">10</span> The no-route case</h3>
+      <p>
+        The second maze has a wall in front of the exit. The queue empties, the loop ends, and the
+        function returns <code class="inline">None</code> with the cells it did reach. The caller
+        checks for <code class="inline">None</code> before it uses the path.
+      </p>
+      <p>
+        Always plan for this case. A maze, a map or a network can be cut, and a search that assumes
+        a route will crash on the day it matters.
+      </p>
+      <p class="note">
+        The cost is still <code class="inline">r × c</code> in the worst case. A failed search is
+        not cheaper than a successful one.
+      </p>
+    </div>
+  </section>
+
+  <section id="run">
+    <h2>Run it</h2>
+    <p>Save the file, then run it from a terminal in the same folder.</p>
+    <pre class="code" data-lang="bash"><code>python3 maze_solver.py</code></pre>
+    <p>The real output of this file:</p>
+    <pre class="output"><code>Maze solver with breadth-first search
+============================================
+Grid: 9 rows x 9 columns
+Start: (0, 0)    Goal: (8, 8)
+
+The maze
+S..#.....
+##...###.
+...#...#.
+.#####.#.
+.....#...
+####.####
+...#.....
+.#.#####.
+.#......E
+
+Cells visited: 38 of 50
+Cells on the path: 21    moves: 20
+
+The search wave (o = reached)
+Soo#ooooo
+##ooo###o
+ooo#ooo#o
+o#####o#o
+ooooo#ooo
+####o####
+...#ooooo
+.#.#####o
+.#......E
+
+The shortest path (*)
+S**#.....
+##*..###.
+***#...#.
+*#####.#.
+*****#...
+####*####
+...#*****
+.#.#####*
+.#......E
+
+First five moves, as (row, column):
+  (0, 0)
+  (0, 1)
+  (0, 2)
+  (1, 2)
+  (2, 2)
+  ... last cell (8, 8)
+
+A maze with no route
+S#.
+##.
+..E
+Cells visited before giving up: 1
+Result: None</code></pre>
+  </section>
+
+  <section id="next">
+    <h2>Try these changes</h2>
+    <ol>
+      <li>Add diagonal moves with the eight direction pairs, and see how the path changes.</li>
+      <li>Read the maze from a text file, so you can try a 30 by 30 grid.</li>
+      <li>Print the distance from the start in every visited cell instead of <code class="inline">o</code>.</li>
+      <li>Replace breadth-first search with depth-first search and compare the path lengths.</li>
+      <li>Try A* with the Manhattan distance as the guess, and count how many cells it reaches.</li>
+    </ol>
+  </section>
+</main>
+
+<div id="foot"></div>
+<script src="../assets/js/site.js"></script>
+<script>
+(function () {
+  var START_TEXT = [
+    "S..#.....",
+    "##...###.",
+    "...#...#.",
+    ".#####.#.",
+    ".....#...",
+    "####.####",
+    "...#.....",
+    ".#.#####.",
+    ".#......E"
+  ];
+  var ROWS = 9, COLS = 9;
+  var board = [], tiles = [], solving = false;
+  var maze = document.getElementById("maze");
+  var logBox = document.getElementById("log");
+  var sVisit = document.getElementById("s-visit");
+  var sPath = document.getElementById("s-path");
+  var sResult = document.getElementById("s-result");
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+  function note(text) {
+    var line = document.createElement("div");
+    line.textContent = text;
+    logBox.appendChild(line);
+    while (logBox.children.length > 8) logBox.removeChild(logBox.firstChild);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  function load(rows) {
+    board = rows.map(function (row) { return row.split(""); });
+    build();
+    clearMarks();
+    note("maze loaded");
+  }
+
+  function build() {
+    maze.innerHTML = "";
+    maze.style.gridTemplateColumns = "repeat(" + COLS + ", 26px)";
+    tiles = [];
+    for (var r = 0; r < ROWS; r++) {
+      var line = [];
+      for (var c = 0; c < COLS; c++) {
+        var tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = "tile";
+        tile.setAttribute("aria-label", "row " + (r + 1) + ", column " + (c + 1));
+        (function (rr, cc, node) {
+          node.addEventListener("click", function () { toggle(rr, cc); });
+        })(r, c, tile);
+        maze.appendChild(tile);
+        line.push(tile);
+      }
+      tiles.push(line);
+    }
+    paint();
+  }
+
+  function paint() {
+    for (var r = 0; r < ROWS; r++) {
+      for (var c = 0; c < COLS; c++) {
+        var ch = board[r][c], node = tiles[r][c];
+        node.className = "tile" + (ch === "#" ? " wall" : "");
+        node.textContent = ch === "S" ? "S" : ch === "E" ? "E" : "";
+      }
+    }
+  }
+
+  function toggle(r, c) {
+    if (solving) return;
+    var ch = board[r][c];
+    if (ch === "S" || ch === "E") return;
+    board[r][c] = ch === "#" ? "." : "#";
+    paint();
+    clearMarks();
+    note("wall " + (board[r][c] === "#" ? "added" : "removed") + " at (" + r + ", " + c + ")");
+  }
+
+  function clearMarks() {
+    for (var r = 0; r < ROWS; r++) {
+      for (var c = 0; c < COLS; c++) {
+        tiles[r][c].classList.remove("visit", "path");
+      }
+    }
+    sVisit.textContent = "0";
+    sPath.textContent = "0";
+    sResult.textContent = "-";
+  }
+
+  function neighbours(r, c) {
+    var out = [];
+    [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(function (d) {
+      var rr = r + d[0], cc = c + d[1];
+      if (rr >= 0 && rr < ROWS && cc >= 0 && cc < COLS && board[rr][cc] !== "#") {
+        out.push([rr, cc]);
+      }
+    });
+    return out;
+  }
+
+  async function solve() {
+    if (solving) return;
+    solving = true;
+    clearMarks();
+    var start = [0, 0], goal = [ROWS - 1, COLS - 1];
+    for (var r = 0; r < ROWS; r++) {
+      for (var c = 0; c < COLS; c++) {
+        if (board[r][c] === "S") start = [r, c];
+        if (board[r][c] === "E") goal = [r, c];
+      }
+    }
+    var queue = [start], head = 0, seen = { "0,0": true }, parent = {}, reached = 0;
+    seen[start[0] + "," + start[1]] = true;
+
+    while (head < queue.length) {
+      var cell = queue[head++];
+      reached += 1;
+      tiles[cell[0]][cell[1]].classList.add("visit");
+      sVisit.textContent = String(reached);
+      if (cell[0] === goal[0] && cell[1] === goal[1]) break;
+      var next = neighbours(cell[0], cell[1]);
+      for (var i = 0; i < next.length; i++) {
+        var key = next[i][0] + "," + next[i][1];
+        if (!seen[key]) {
+          seen[key] = true;
+          parent[key] = cell;
+          queue.push(next[i]);
+        }
+      }
+      await sleep(16);
+    }
+
+    var goalKey = goal[0] + "," + goal[1];
+    if (!seen[goalKey]) {
+      sResult.textContent = "no route";
+      note("queue empty after " + reached + " cells: no route");
+      solving = false;
+      return;
+    }
+
+    var path = [], cur = goal;
+    while (cur) {
+      path.push(cur);
+      cur = parent[cur[0] + "," + cur[1]];
+    }
+    path.reverse();
+    for (var j = 0; j < path.length; j++) {
+      tiles[path[j][0]][path[j][1]].classList.add("path");
+      if (j % 2 === 0) await sleep(16);
+    }
+    sPath.textContent = String(path.length - 1);
+    sResult.textContent = "solved";
+    note("path " + (path.length - 1) + " moves, " + reached + " cells reached");
+    solving = false;
+  }
+
+  document.getElementById("solve").addEventListener("click", solve);
+  document.getElementById("clear").addEventListener("click", function () {
+    if (!solving) clearMarks();
+  });
+  document.getElementById("reset").addEventListener("click", function () {
+    if (!solving) load(START_TEXT);
+  });
+  document.getElementById("open").addEventListener("click", function () {
+    if (solving) return;
+    board = [];
+    for (var r = 0; r < ROWS; r++) {
+      var row = [];
+      for (var c = 0; c < COLS; c++) row.push(".");
+      board.push(row);
+    }
+    board[0][0] = "S";
+    board[ROWS - 1][COLS - 1] = "E";
+    paint();
+    clearMarks();
+    note("empty board: click cells to add walls");
+  });
+
+  load(START_TEXT);
+  solve();
+})();
+</script>
+</body>
+</html>
